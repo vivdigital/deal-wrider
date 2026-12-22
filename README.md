@@ -8,6 +8,10 @@ gets smarter every day. Sibling of
 
 ## Install
 
+From GitHub: grab the zip from Releases (or the latest Actions run's
+artifacts) — it already contains the generated icons. Chrome cannot
+install extensions directly from GitHub, so then:
+
 1. Unzip somewhere permanent; don't delete the folder afterward.
 2. `chrome://extensions` → **Developer mode** → **Load unpacked** →
    select the folder. Pin the icon.
@@ -20,8 +24,12 @@ gets smarter every day. Sibling of
   eBay, Wayfair), then meta tags. If all fail, **click the price
   yourself** and it remembers it.
 - **Background checks** every N hours (default 6) while Chrome is open,
-  appending each price to the item's history. Bot-check pages are
-  detected and skipped, never guessed.
+  appending each price to the item's history. The fast path re-reads the
+  page HTML; if the price is JavaScript-rendered, bot-walled, or one you
+  picked manually, it falls back to opening the page in an inactive,
+  muted tab, reading the live price (your picked element first), and
+  closing the tab. Bot-check pages are detected and skipped, never
+  guessed.
 - **Alerts** by Chrome notification: target price hit, drop of at least
   your chosen %, or a new tracked low. Toolbar badge counts items at or
   below target.

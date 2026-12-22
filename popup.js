@@ -45,7 +45,7 @@ function renderProduct() {
   drawChart(existing);
   const stats = existing && dwStats(existing);
   $("p-stats").textContent = stats && stats.points > 1
-    ? `Low ${dwMoney(stats.low)} · Avg ${dwMoney(stats.avg)} · High ${dwMoney(stats.high)} · cheaper than ${stats.cheaperThan}% of tracked days`
+    ? `Low ${dwMoney(stats.low)} · Avg ${dwMoney(stats.avg)} · High ${dwMoney(stats.high)} · cheaper than ${stats.cheaperThan}% of price checks`
     : existing ? "History starts now — checks will build the chart." : "";
 }
 
@@ -60,7 +60,9 @@ function drawChart(item) {
   const prices = pts.map(p => p.price);
   const min = Math.min(...prices), max = Math.max(...prices);
   const pad = (max - min) * 0.15 || 1;
-  const x = i => 8 + (W - 16) * i / (pts.length - 1);
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = i => t1 > t0 ? 8 + (W - 16) * (pts[i].t - t0) / (t1 - t0)
+                         : 8 + (W - 16) * i / (pts.length - 1);
   const y = v => H - 10 - (H - 20) * (v - (min - pad)) / ((max + pad) - (min - pad));
   ctx.strokeStyle = "#ff3131"; ctx.lineWidth = 2; ctx.beginPath();
   pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(p.price)) : ctx.moveTo(x(i), y(p.price)));
@@ -128,6 +130,7 @@ function bindTabs() {
     if (existing) {
       existing.targetPrice = target;
       existing.title = found.title; existing.image = found.image || existing.image;
+      existing.url = found.url; existing.host = found.host;
     } else {
       items[currentId] = {
         id: currentId, url: found.url, host: found.host, title: found.title,
@@ -180,9 +183,12 @@ function bindSettings() {
     try {
       const parsed = JSON.parse(await file.text());
       if (parsed && parsed.items) {
-        items = { ...items, ...parsed.items };
-        await dwSaveItems(items);
-        renderTracked(); renderProduct();
+        const clean = dwSanitizeItems(parsed.items);
+        if (Object.keys(clean).length) {
+          items = { ...items, ...clean };
+          await dwSaveItems(items);
+          renderTracked(); renderProduct();
+        }
       }
     } catch { /* ignore bad file */ }
   };
