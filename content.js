@@ -19,12 +19,14 @@
         const nodes = Array.isArray(data) ? data : (data["@graph"] || [data]);
         for (const node of nodes) {
           if (!node || !/Product/i.test(node["@type"] || "")) continue;
-          const offers = Array.isArray(node.offers) ? node.offers[0] : node.offers;
+          const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
+          const offers = offerList.find(o => o && !/OutOfStock/i.test(o.availability || "") &&
+            !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null);
           const price = offers && (offers.price ?? offers.lowPrice);
           if (price != null) {
             return {
               title: node.name || document.title,
-              price: parseFloat(String(price).replace(/,/g, "")),
+              price: dwParsePrice(price),
               image: Array.isArray(node.image) ? node.image[0] : (node.image && node.image.url) || node.image || null,
               currency: (offers && offers.priceCurrency) || "USD",
               source: "structured data"
@@ -68,8 +70,8 @@
       const el = document.querySelector(sel);
       if (!el) continue;
       const raw = el.getAttribute("content") || el.textContent;
-      const m = String(raw).replace(/,/g, "").match(/(\d+(?:\.\d{1,2})?)/);
-      if (m) { price = parseFloat(m[1]); break; }
+      const v = dwParsePrice(raw);
+      if (v) { price = v; break; }
     }
     if (price == null) return null;
     const img = a.image && document.querySelector(a.image);
@@ -90,7 +92,7 @@
     if (!price) return null;
     return {
       title: attr('meta[property="og:title"]', "content") || document.title,
-      price: parseFloat(String(price).replace(/,/g, "")),
+      price: dwParsePrice(price),
       image: attr('meta[property="og:image"]', "content"),
       currency: attr('meta[property="product:price:currency"]', "content") || "USD",
       source: "meta tags"
@@ -98,7 +100,8 @@
   }
 
   function extract() {
-    const found = fromJsonLd() || fromAdapter() || fromMeta();
+    // Visible store price first: structured data can be stale or a different variant.
+    const found = fromAdapter() || fromJsonLd() || fromMeta();
     if (!found || !(found.price > 0)) return null;
     return { ...found, url: location.href, host: location.hostname };
   }
@@ -130,19 +133,30 @@
       e.preventDefault(); e.stopPropagation();
       const el = e.target;
       const raw = el.textContent || "";
-      const m = raw.replace(/,/g, "").match(/(\d+(?:\.\d{1,2})?)/);
+      const price = dwParsePrice(raw);
       const selector = el.id ? "#" + CSS.escape(el.id)
         : el.className && typeof el.className === "string"
           ? el.tagName.toLowerCase() + "." + el.className.trim().split(/\s+/).map(c => CSS.escape(c)).join(".")
           : el.tagName.toLowerCase();
       cleanup();
-      if (!m) { sendResponse(null); return; }
+      if (!price) { sendResponse(null); return; }
       // Popup is closed during picking, so save the tracked item directly.
-      const price = parseFloat(m[1]);
-      const id = location.origin + location.pathname;
+      // Same id the popup uses, so manual + automatic tracking never duplicate.
+      const id = dwIdFor(location.href);
       chrome.storage.local.get("dwItems").then(({ dwItems }) => {
         const items = dwItems || {};
-        if (!items[id]) {
+        if (items[id]) {
+          items[id].selector = selector;
+          items[id].lastChecked = Date.now();
+          const hist = items[id].history || (items[id].history = []);
+          if (!hist.length || hist[hist.length - 1].price !== price)
+            hist.push({ t: Date.now(), price });
+          chrome.storage.local.set({ dwItems: items });
+          banner.textContent = "Deal Wrider: already tracking, updated to $" + price.toFixed(2);
+          banner.style.borderColor = "#4ade80";
+          document.body.appendChild(banner);
+          setTimeout(() => banner.remove(), 2500);
+        } else {
           items[id] = {
             id, url: location.href, host: location.hostname, title: document.title,
             image: null, currency: "USD", selector,
@@ -168,6 +182,14 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "dw-extract") { sendResponse(extract()); return false; }
     if (msg.type === "dw-pick") { startPicker(sendResponse); return true; }
+    if (msg.type === "dw-extract-selector" && msg.selector) {
+      try {
+        const el = document.querySelector(msg.selector);
+        const price = el ? dwParsePrice(el.getAttribute("content") || el.textContent) : null;
+        sendResponse(price ? { price, url: location.href, host: location.hostname, source: "your picked price" } : null);
+      } catch { sendResponse(null); }
+      return false;
+    }
     return false;
   });
 })();
