@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deal Wrider</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="scanner" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <div>
+      <h1>Deal Wrider</h1>
+      <p id="site-name">—</p>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="product" class="active">This product</button>
+    <button data-tab="tracked">Tracked <span id="tracked-count" class="badge"></span></button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+
+  <div class="tab-page" id="tab-product">
+    <div id="found" hidden>
+      <div class="product">
+        <img id="p-image" alt="" hidden>
+        <div>
+          <p id="p-title"></p>
+          <p class="price" id="p-price"></p>
+          <p class="hint" id="p-source"></p>
+        </div>
+      </div>
+      <label class="field">Alert me at or below
+        <span class="money-input">$<input type="number" id="target" min="0" step="0.01"></span>
+      </label>
+      <div class="row buttons">
+        <button id="track" class="primary">Track this product</button>
+        <button id="untrack" hidden>Stop tracking</button>
+      </div>
+      <canvas id="chart" width="288" height="80" hidden></canvas>
+      <p class="hint" id="p-stats"></p>
+    </div>
+    <div id="not-found">
+      <p>No product price found on this page automatically.</p>
+      <div class="row buttons"><button id="pick" class="primary">Click the price myself</button></div>
+      <p class="hint">Works on almost any store — you point at the price, Deal Wrider remembers it.</p>
+    </div>
+  </div>
+
+  <div class="tab-page" id="tab-tracked" hidden>
+    <input type="search" id="search" placeholder="Search tracked products…">
+    <ul id="item-list"></ul>
+    <p id="item-list-empty" class="hint">Nothing tracked yet. Open a product page and hit Track.</p>
+    <div class="row buttons"><button id="check-now">Check all prices now</button></div>
+  </div>
+
+  <div class="tab-page" id="tab-settings" hidden>
+    <section class="global">
+      <label class="field">Check prices every
+        <span><input type="number" id="check-hours" min="1" max="72" step="1"> hours</span>
+      </label>
+      <label class="field">Alert on drops of at least
+        <span><input type="number" id="drop-percent" min="1" max="90" step="1"> %</span>
+      </label>
+      <label><input type="checkbox" id="notifications"> Price-drop notifications</label>
+      <p class="hint">Checks run while Chrome is open. History starts the day you track — no backfill, but it gets smarter every day.</p>
+      <div class="row buttons">
+        <button id="export">Export</button>
+        <button id="import">Import</button>
+        <input type="file" id="import-file" accept="application/json" hidden>
+      </div>
+    </section>
+  </div>
+
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
