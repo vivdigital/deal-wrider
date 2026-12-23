@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run unit tests
+        run: npm test
+      - name: Verify manifest and icons
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, struct
+          root = pathlib.Path(".")
+          manifest = json.loads((root / "manifest.json").read_text())
+          assert manifest["manifest_version"] == 3
+          for size in (16, 32, 48, 128):
+              path = root / "icons" / f"icon{size}.png"
+              assert path.is_file(), f"missing {path}"
+              data = path.read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{path} is not a PNG"
+              w, h = struct.unpack(">II", data[16:24])
+              assert (w, h) == (size, size), f"{path} is {w}x{h}"
+          refs = set(manifest.get("icons", {}).values()) | set(manifest.get("action", {}).get("default_icon", {}).values())
+          for ref in refs:
+              assert (root / ref).is_file(), f"manifest references missing {ref}"
+          perms = set(manifest.get("permissions", []))
+          assert "tabs" not in perms and "activeTab" not in perms
+          print("manifest", manifest["version"], "icons ok")
+          PY
+      - name: Build extension zip
+        run: bash tools/pack.sh deal-wrider.zip
+      - name: Verify zip contents
+        run: |
+          unzip -l deal-wrider.zip
+          unzip -l deal-wrider.zip | grep -q "icons/icon128.png"
+          unzip -l deal-wrider.zip | grep -q "manifest.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deal-wrider
+          path: deal-wrider.zip

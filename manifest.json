@@ -38,10 +38,8 @@
   "name": "Deal Wrider \u2014 Price Tracker",
   "permissions": [
     "storage",
-    "activeTab",
     "alarms",
-    "notifications",
-    "tabs"
+    "notifications"
   ],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

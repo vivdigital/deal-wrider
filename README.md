@@ -8,13 +8,18 @@ gets smarter every day. Sibling of
 
 ## Install
 
-From GitHub: grab the zip from Releases (or the latest Actions run's
-artifacts) — it already contains the generated icons. Chrome cannot
-install extensions directly from GitHub, so then:
+Icons are committed in `icons/`, so a GitHub source download works:
 
-1. Unzip somewhere permanent; don't delete the folder afterward.
-2. `chrome://extensions` → **Developer mode** → **Load unpacked** →
-   select the folder. Pin the icon.
+1. Download the repository zip from GitHub (**Code → Download ZIP**) or
+   clone the repo. You can also download `deal-wrider.zip` from the
+   latest GitHub Actions run's artifacts.
+2. Unzip somewhere permanent; don't delete the folder afterward.
+3. Open `chrome://extensions`, turn on **Developer mode**, choose
+   **Load unpacked**, and select the folder that contains
+   `manifest.json`. Pin the icon.
+
+Chrome cannot install a `.crx` or a store listing from GitHub. Use
+**Load unpacked** as above.
 
 ## How it works
 
@@ -45,6 +50,11 @@ install extensions directly from GitHub, so then:
 - Some stores' bot defenses may block background checks; the item shows
   the last error instead of a wrong price.
 - Track the exact variant (size/color) you want; the URL defines the item.
+
+## Develop
+
+    npm test
+    bash tools/pack.sh
 
 ## Regenerate icons
 

@@ -40,7 +40,8 @@
 
   const ADAPTERS = [
     { host: /(^|\.)amazon\./, title: "#productTitle",
-      price: ["#corePrice_feature_div .a-offscreen", "#priceblock_ourprice", "#priceblock_dealprice", ".a-price .a-offscreen"],
+      price: ["#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen",
+              "#priceblock_ourprice", "#priceblock_dealprice", "#apex_desktop .a-price .a-offscreen"],
       image: "#landingImage", coupon: ".couponBadge, #couponText, .promoPriceBlockMessage" },
     { host: /(^|\.)walmart\.com$/, title: "h1",
       price: ["[itemprop='price']", "[data-testid='price-wrap'] span"],
@@ -106,56 +107,107 @@
     return { ...found, url: location.href, host: location.hostname };
   }
 
+  function uniqueSelector(el) {
+    if (!el || el.nodeType !== 1) return null;
+    if (el.id) {
+      const byId = "#" + CSS.escape(el.id);
+      try { if (document.querySelectorAll(byId).length === 1) return byId; } catch { /* invalid */ }
+    }
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 8) {
+      if (node.id) {
+        parts.unshift("#" + CSS.escape(node.id));
+        break;
+      }
+      let part = node.tagName.toLowerCase();
+      const classes = [...node.classList]
+        .filter(c => c && !/^(hover|active|focus|selected)$/i.test(c))
+        .slice(0, 3);
+      if (classes.length) part += "." + classes.map(c => CSS.escape(c)).join(".");
+      const parent = node.parentElement;
+      if (parent) {
+        const same = [...parent.children].filter(c => c.tagName === node.tagName);
+        if (same.length > 1) part += `:nth-of-type(${same.indexOf(node) + 1})`;
+      }
+      parts.unshift(part);
+      const sel = parts.join(" > ");
+      try { if (document.querySelectorAll(sel).length === 1) return sel; } catch { /* keep walking */ }
+      node = parent;
+    }
+    return parts.join(" > ") || el.tagName.toLowerCase();
+  }
+
+  function showBanner(text, color) {
+    const banner = document.createElement("div");
+    banner.setAttribute("data-dw-banner", "1");
+    banner.textContent = text;
+    banner.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0a0a10;color:#fff;border:1px solid " +
+      (color || "#ff3131") + ";border-radius:8px;padding:8px 14px;font:14px sans-serif";
+    document.body.appendChild(banner);
+    return banner;
+  }
+
   // Manual price picker: highlight on hover, click to capture.
   let picking = false;
   function startPicker(sendResponse) {
     if (picking) return;
     picking = true;
-    const banner = document.createElement("div");
-    banner.textContent = "Deal Wrider: click the price on the page (Esc to cancel)";
-    banner.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0a0a10;color:#fff;border:1px solid #ff3131;border-radius:8px;padding:8px 14px;font:14px sans-serif";
-    document.body.appendChild(banner);
+    const banner = showBanner("Deal Wrider: click the price on the page (Esc to cancel)");
     let last = null;
+    let lastOutline = "";
+    const restoreOutline = () => {
+      if (last) last.style.outline = lastOutline;
+      last = null;
+      lastOutline = "";
+    };
     const over = e => {
-      if (last) last.style.outline = "";
+      if (!(e.target instanceof Element) || e.target === last) return;
+      restoreOutline();
       last = e.target;
+      lastOutline = last.style.outline;
       last.style.outline = "2px solid #ff3131";
+    };
+    const out = e => {
+      if (last && e.target === last) restoreOutline();
     };
     const cleanup = () => {
       picking = false;
       banner.remove();
-      if (last) last.style.outline = "";
+      restoreOutline();
       document.removeEventListener("mouseover", over, true);
+      document.removeEventListener("mouseout", out, true);
       document.removeEventListener("click", click, true);
       document.removeEventListener("keydown", key, true);
     };
     const click = e => {
       e.preventDefault(); e.stopPropagation();
       const el = e.target;
-      const raw = el.textContent || "";
+      const raw = (el && (el.getAttribute && el.getAttribute("content") || el.textContent)) || "";
       const price = dwParsePrice(raw);
-      const selector = el.id ? "#" + CSS.escape(el.id)
-        : el.className && typeof el.className === "string"
-          ? el.tagName.toLowerCase() + "." + el.className.trim().split(/\s+/).map(c => CSS.escape(c)).join(".")
-          : el.tagName.toLowerCase();
+      if (!price) {
+        banner.textContent = "Deal Wrider: no price found there — click the price itself (Esc to cancel)";
+        banner.style.borderColor = "#ff3131";
+        return;
+      }
+      const selector = uniqueSelector(el);
       cleanup();
-      if (!price) { sendResponse(null); return; }
       // Popup is closed during picking, so save the tracked item directly.
       // Same id the popup uses, so manual + automatic tracking never duplicate.
       const id = dwIdFor(location.href);
       chrome.storage.local.get("dwItems").then(({ dwItems }) => {
         const items = dwItems || {};
+        const currency = (items[id] && items[id].currency) || "USD";
         if (items[id]) {
           items[id].selector = selector;
           items[id].lastChecked = Date.now();
           const hist = items[id].history || (items[id].history = []);
           if (!hist.length || hist[hist.length - 1].price !== price)
             hist.push({ t: Date.now(), price });
+          items[id].history = dwCapHistory(hist);
           chrome.storage.local.set({ dwItems: items });
-          banner.textContent = "Deal Wrider: already tracking, updated to $" + price.toFixed(2);
-          banner.style.borderColor = "#4ade80";
-          document.body.appendChild(banner);
-          setTimeout(() => banner.remove(), 2500);
+          const done = showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, currency), "#4ade80");
+          setTimeout(() => done.remove(), 2500);
         } else {
           items[id] = {
             id, url: location.href, host: location.hostname, title: document.title,
@@ -165,16 +217,15 @@
             history: [{ t: Date.now(), price }]
           };
           chrome.storage.local.set({ dwItems: items });
-          banner.textContent = "Deal Wrider: tracking at $" + price.toFixed(2);
-          banner.style.borderColor = "#4ade80";
-          document.body.appendChild(banner);
-          setTimeout(() => banner.remove(), 2500);
+          const done = showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
+          setTimeout(() => done.remove(), 2500);
         }
         sendResponse({ price });
       });
     };
     const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
     document.addEventListener("mouseover", over, true);
+    document.addEventListener("mouseout", out, true);
     document.addEventListener("click", click, true);
     document.addEventListener("keydown", key, true);
   }
