@@ -1,0 +1,11 @@
+{
+  "name": "deal-wrider",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Chrome MV3 price tracker — unit tests and packaging helpers",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "icons": "python3 tools/make_icons.py",
+    "pack": "bash tools/pack.sh"
+  }
+}
