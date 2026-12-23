@@ -1,12 +1,13 @@
 // Deal Wrider background: scheduled price checks + alerts.
 // Fast path fetches the page and re-extracts from HTML (JSON-LD / meta /
-// Amazon pattern). If that fails — JS-rendered prices, bot walls, a manually
+// Amazon buybox). If that fails — JS-rendered prices, bot walls, a manually
 // picked price — it falls back to opening the page in an inactive tab and
 // asking the content script, which sees the live DOM and the picked selector.
 // No server; checks run while Chrome is open.
 importScripts("shared.js");
 
 const ALARM = "dw-check";
+const CHECK_TABS_KEY = "dwCheckTabs";
 let checking = null; // mutex: alarm + "Check now" must not race each other
 
 async function schedule() {
@@ -14,37 +15,40 @@ async function schedule() {
   await chrome.alarms.clear(ALARM);
   chrome.alarms.create(ALARM, { periodInMinutes: Math.max(1, s.checkHours) * 60, delayInMinutes: 5 });
 }
-chrome.runtime.onInstalled.addListener(() => { schedule(); updateBadge(); });
-chrome.runtime.onStartup.addListener(schedule);
-chrome.storage.onChanged.addListener((c, area) => { if (area === "sync" && c.dwSettings) schedule(); });
+
+async function rememberCheckTab(tabId) {
+  const { [CHECK_TABS_KEY]: stored } = await chrome.storage.local.get(CHECK_TABS_KEY);
+  const ids = Array.isArray(stored) ? stored.filter(id => id !== tabId) : [];
+  ids.push(tabId);
+  await chrome.storage.local.set({ [CHECK_TABS_KEY]: ids });
+}
+async function forgetCheckTab(tabId) {
+  const { [CHECK_TABS_KEY]: stored } = await chrome.storage.local.get(CHECK_TABS_KEY);
+  const ids = (Array.isArray(stored) ? stored : []).filter(id => id !== tabId);
+  await chrome.storage.local.set({ [CHECK_TABS_KEY]: ids });
+}
+async function cleanupCheckTabs() {
+  const { [CHECK_TABS_KEY]: stored } = await chrome.storage.local.get(CHECK_TABS_KEY);
+  const ids = Array.isArray(stored) ? stored : [];
+  for (const id of ids) {
+    try { await chrome.tabs.remove(id); } catch { /* already gone */ }
+  }
+  await chrome.storage.local.set({ [CHECK_TABS_KEY]: [] });
+}
+
+chrome.runtime.onInstalled.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
+chrome.runtime.onStartup.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
+chrome.storage.onChanged.addListener((c, area) => {
+  if (area !== "sync" || !c.dwSettings) return;
+  const prevHours = (c.dwSettings.oldValue && c.dwSettings.oldValue.checkHours) || DW_SETTINGS_DEFAULT.checkHours;
+  const nextHours = (c.dwSettings.newValue && c.dwSettings.newValue.checkHours) || DW_SETTINGS_DEFAULT.checkHours;
+  if (prevHours !== nextHours) schedule();
+});
 chrome.alarms.onAlarm.addListener(a => { if (a.name === ALARM) checkAll(); });
+cleanupCheckTabs();
 
 function extractFromHtml(html) {
-  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const data = JSON.parse(m[1]);
-      const nodes = Array.isArray(data) ? data : (data["@graph"] || [data]);
-      for (const node of nodes) {
-        if (!node || !/Product/i.test(node["@type"] || "")) continue;
-        const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
-        const offer = offerList.find(o => o &&
-          !/OutOfStock/i.test(o.availability || "") &&
-          !/UsedCondition/i.test(o.itemCondition || "") &&
-          (o.price ?? o.lowPrice) != null);
-        const v = offer && dwParsePrice(offer.price ?? offer.lowPrice);
-        if (v) return v;
-      }
-    } catch { /* next */ }
-  }
-  const meta = html.match(/property=["'](?:product|og):price:amount["'][^>]*content=["']([\d.,]+)["']/i) ||
-               html.match(/content=["']([\d.,]+)["'][^>]*property=["'](?:product|og):price:amount["']/i) ||
-               html.match(/itemprop=["']price["'][^>]*content=["']([\d.,]+)["']/i) ||
-               html.match(/content=["']([\d.,]+)["'][^>]*itemprop=["']price["']/i);
-  if (meta) return dwParsePrice(meta[1]);
-  const amz = html.match(/id=["']corePrice[^>]*>[\s\S]{0,2000}?class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*\$([\d,]+\.\d{2})/i) ||
-              html.match(/class=["'][^"']*a-offscreen[^"']*["'][^>]*>\s*\$([\d,]+\.\d{2})/i);
-  if (amz) return dwParsePrice(amz[1]);
-  return null;
+  return dwExtractFromHtml(html);
 }
 
 async function checkViaFetch(item) {
@@ -73,6 +77,7 @@ async function checkViaTab(item) {
   let tab = null;
   try {
     tab = await chrome.tabs.create({ url: item.url, active: false });
+    await rememberCheckTab(tab.id);
     try { await chrome.tabs.update(tab.id, { muted: true }); } catch { /* optional */ }
     await waitForTab(tab.id, 25000);
     await new Promise(r => setTimeout(r, 1800)); // let JS-rendered prices settle
@@ -91,11 +96,17 @@ async function checkViaTab(item) {
   } catch (e) {
     return { ok: false, reason: String(e && e.message || e) };
   } finally {
-    if (tab) { try { await chrome.tabs.remove(tab.id); } catch { /* already gone */ } }
+    if (tab) {
+      try { await chrome.tabs.remove(tab.id); } catch { /* already gone */ }
+      try { await forgetCheckTab(tab.id); } catch { /* storage unavailable */ }
+    }
   }
 }
 
 async function checkItem(item) {
+  // A user-picked selector is the source of truth: generic HTML extraction
+  // can succeed with a different price and must not override the pick.
+  if (item.selector) return checkViaTab(item);
   let first;
   try { first = await checkViaFetch(item); }
   catch (e) { first = { ok: false, reason: String(e && e.message || e) }; }
@@ -127,6 +138,7 @@ function checkAll(onlyId) {
         const stale = prev && Date.now() - prev.t > 20 * 3600 * 1000;
         if (changedPrice || stale) {
           item.history.push({ t: Date.now(), price: result.price });
+          item.history = dwCapHistory(item.history);
           if (changedPrice) maybeAlert(item, prev && prev.price, result.price, settings, prevLow);
         }
       }
@@ -138,7 +150,7 @@ function checkAll(onlyId) {
       const fresh = await dwLoadItems();
       for (const [id, checked] of Object.entries(touched)) {
         if (!fresh[id]) continue;
-        fresh[id].history = checked.history;
+        fresh[id].history = dwCapHistory(checked.history);
         fresh[id].lastChecked = checked.lastChecked;
         fresh[id].lastError = checked.lastError;
       }
@@ -159,7 +171,7 @@ function maybeAlert(item, prevPrice, price, settings, prevLow) {
   chrome.notifications.create("dw-" + item.id, {
     type: "basic",
     iconUrl: "icons/icon128.png",
-    title: `Deal Wrider: ${dwMoney(price)}`,
+    title: `Deal Wrider: ${dwMoney(price, item.currency)}`,
     message: `${item.title.slice(0, 90)} — ${reasons.join(", ")}.`
   });
 }
@@ -179,7 +191,6 @@ async function updateBadge(items) {
   await chrome.action.setBadgeText({ text: hits ? String(hits) : "" });
   await chrome.action.setBadgeBackgroundColor({ color: "#ff3131" });
 }
-chrome.runtime.onStartup.addListener(() => updateBadge());
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "dw-check-now") {

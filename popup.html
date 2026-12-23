@@ -31,7 +31,7 @@
         </div>
       </div>
       <label class="field">Alert me at or below
-        <span class="money-input">$<input type="number" id="target" min="0" step="0.01"></span>
+        <span class="money-input"><span id="target-currency">$</span><input type="number" id="target" min="0" step="0.01"></span>
       </label>
       <div class="row buttons">
         <button id="track" class="primary">Track this product</button>
@@ -69,6 +69,7 @@
         <button id="import">Import</button>
         <input type="file" id="import-file" accept="application/json" hidden>
       </div>
+      <p class="hint" id="import-status" hidden></p>
     </section>
   </div>
 

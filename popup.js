@@ -2,6 +2,10 @@
 const $ = id => document.getElementById(id);
 let items = {}, settings, tab = null, found = null, currentId = null;
 
+function itemCurrency(item) {
+  return (item && item.currency) || (found && found.currency) || "USD";
+}
+
 async function init() {
   items = await dwLoadItems();
   settings = await dwLoadSettings();
@@ -31,13 +35,16 @@ function renderProduct() {
   if (!has) return;
   currentId = dwIdFor(found.url);
   const existing = items[currentId];
+  const currency = itemCurrency(existing || found);
   $("p-title").textContent = found.title;
-  $("p-price").textContent = dwMoney(found.price) + (found.coupon ? " + coupon" : "");
+  $("p-price").textContent = dwMoney(found.price, currency) + (found.coupon ? " + coupon" : "");
   $("p-source").textContent = existing
     ? `Tracking since ${new Date(existing.addedAt).toLocaleDateString()} · via ${found.source}`
     : `Found via ${found.source}`;
-  if (found.image) { $("p-image").src = found.image; $("p-image").hidden = false; }
+  const image = dwSafeImageUrl(found.image);
+  if (image) { $("p-image").src = image; $("p-image").hidden = false; }
   else $("p-image").hidden = true;
+  $("target-currency").textContent = currency === "USD" ? "$" : currency + " ";
   $("target").value = existing && existing.targetPrice ? existing.targetPrice
     : Math.floor(found.price * 0.9 * 100) / 100;
   $("track").textContent = existing ? "Update target price" : "Track this product";
@@ -45,7 +52,7 @@ function renderProduct() {
   drawChart(existing);
   const stats = existing && dwStats(existing);
   $("p-stats").textContent = stats && stats.points > 1
-    ? `Low ${dwMoney(stats.low)} · Avg ${dwMoney(stats.avg)} · High ${dwMoney(stats.high)} · cheaper than ${stats.cheaperThan}% of price checks`
+    ? `Low ${dwMoney(stats.low, currency)} · Avg ${dwMoney(stats.avg, currency)} · High ${dwMoney(stats.high, currency)} · cheaper than ${stats.cheaperThan}% of price checks`
     : existing ? "History starts now — checks will build the chart." : "";
 }
 
@@ -76,7 +83,7 @@ function drawChart(item) {
 
 function renderTracked() {
   const list = $("item-list");
-  list.innerHTML = "";
+  list.replaceChildren();
   const q = ($("search").value || "").toLowerCase();
   const all = Object.values(items).sort((a, b) => b.addedAt - a.addedAt);
   $("tracked-count").textContent = all.length ? String(all.length) : "";
@@ -88,20 +95,35 @@ function renderTracked() {
     const first = item.history[0] && item.history[0].price;
     const delta = stats && first ? Math.round(100 * (stats.current - first) / first) : 0;
     const li = document.createElement("li");
-    if (item.image) { const img = document.createElement("img"); img.src = item.image; li.appendChild(img); }
+    const image = dwSafeImageUrl(item.image);
+    if (image) { const img = document.createElement("img"); img.src = image; li.appendChild(img); }
     const meta = document.createElement("div"); meta.className = "meta";
     const t = document.createElement("div"); t.className = "t"; t.textContent = item.title;
     t.title = item.title;
     t.onclick = () => chrome.tabs.create({ url: item.url });
     const sub = document.createElement("div"); sub.className = "sub";
-    sub.textContent = `${item.host}${item.targetPrice ? " · target " + dwMoney(item.targetPrice) : ""}${item.lastError ? " · last check: " + item.lastError : ""}`;
+    sub.textContent = `${item.host}${item.targetPrice ? " · target " + dwMoney(item.targetPrice, item.currency) : ""}${item.lastError ? " · last check: " + item.lastError : ""}`;
     meta.append(t, sub);
     const now = document.createElement("div");
-    now.innerHTML = `<span class="now">${dwMoney(stats && stats.current)}</span>` +
-      (delta ? ` <span class="${delta < 0 ? "down" : "up"}">${delta > 0 ? "+" : ""}${delta}%</span>` : "");
+    const price = document.createElement("span");
+    price.className = "now";
+    price.textContent = dwMoney(stats && stats.current, item.currency);
+    now.appendChild(price);
+    if (delta) {
+      now.appendChild(document.createTextNode(" "));
+      const change = document.createElement("span");
+      change.className = delta < 0 ? "down" : "up";
+      change.textContent = (delta > 0 ? "+" : "") + delta + "%";
+      now.appendChild(change);
+    }
     const remove = document.createElement("button");
     remove.textContent = "✕"; remove.title = "Stop tracking";
-    remove.onclick = async () => { delete items[item.id]; await dwSaveItems(items); renderTracked(); renderProduct(); };
+    remove.onclick = async () => {
+      items = await dwLoadItems();
+      delete items[item.id];
+      await dwSaveItems(items);
+      renderTracked(); renderProduct();
+    };
     li.append(meta, now, remove);
     list.appendChild(li);
   }
@@ -126,24 +148,28 @@ function bindTabs() {
   };
   $("track").onclick = async () => {
     const target = parseFloat($("target").value) || null;
+    items = await dwLoadItems();
     const existing = items[currentId];
     if (existing) {
       existing.targetPrice = target;
-      existing.title = found.title; existing.image = found.image || existing.image;
+      existing.title = found.title; existing.image = dwSafeImageUrl(found.image) || existing.image;
       existing.url = found.url; existing.host = found.host;
+      if (found.currency) existing.currency = found.currency;
     } else {
       items[currentId] = {
         id: currentId, url: found.url, host: found.host, title: found.title,
-        image: found.image || null, currency: found.currency || "USD",
+        image: dwSafeImageUrl(found.image), currency: found.currency || "USD",
         selector: found.selector || null, targetPrice: target,
         addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
         history: [{ t: Date.now(), price: found.price }]
       };
     }
     await dwSaveItems(items);
+    items = await dwLoadItems();
     renderTracked(); renderProduct();
   };
   $("untrack").onclick = async () => {
+    items = await dwLoadItems();
     delete items[currentId];
     await dwSaveItems(items);
     renderTracked(); renderProduct();
@@ -154,6 +180,13 @@ function bindTabs() {
     chrome.tabs.sendMessage(tab.id, { type: "dw-pick" }).catch(() => {});
     window.close();
   };
+}
+
+function setImportStatus(text, isError) {
+  const el = $("import-status");
+  el.hidden = !text;
+  el.textContent = text || "";
+  el.style.color = isError ? "#f87171" : "#4ade80";
 }
 
 function bindSettings() {
@@ -168,7 +201,9 @@ function bindSettings() {
   $("check-hours").onchange = save;
   $("drop-percent").onchange = save;
   $("notifications").onchange = save;
-  $("export").onclick = () => {
+  $("export").onclick = async () => {
+    items = await dwLoadItems();
+    settings = await dwLoadSettings();
     const blob = new Blob([JSON.stringify({ items, settings }, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -179,18 +214,40 @@ function bindSettings() {
   $("import").onclick = () => $("import-file").click();
   $("import-file").onchange = async e => {
     const file = e.target.files[0];
+    e.target.value = "";
     if (!file) return;
     try {
       const parsed = JSON.parse(await file.text());
-      if (parsed && parsed.items) {
+      if (!parsed || typeof parsed !== "object") throw new Error("not an object");
+      let imported = 0;
+      if (parsed.items) {
         const clean = dwSanitizeItems(parsed.items);
-        if (Object.keys(clean).length) {
-          items = { ...items, ...clean };
+        imported = Object.keys(clean).length;
+        if (imported) {
+          items = { ...(await dwLoadItems()), ...clean };
           await dwSaveItems(items);
+          items = await dwLoadItems();
           renderTracked(); renderProduct();
         }
       }
-    } catch { /* ignore bad file */ }
+      if (parsed.settings) {
+        settings = dwSanitizeSettings(parsed.settings);
+        await dwSaveSettings(settings);
+        $("check-hours").value = settings.checkHours;
+        $("drop-percent").value = settings.dropPercent;
+        $("notifications").checked = settings.notifications;
+      }
+      if (!imported && !parsed.settings) {
+        setImportStatus("No tracked products or settings found in that file.", true);
+        return;
+      }
+      const bits = [];
+      if (imported) bits.push(`imported ${imported} product${imported === 1 ? "" : "s"}`);
+      if (parsed.settings) bits.push("updated settings");
+      setImportStatus(bits.join(" · ") + ".", false);
+    } catch {
+      setImportStatus("Could not import that file. Use a Deal Wrider JSON export.", true);
+    }
   };
 }
 
