@@ -24,7 +24,7 @@
       "run_at": "document_idle"
     }
   ],
-  "description": "Track prices at any store, build your own price history, and get alerted on drops. One shadowy flight into the dangerous world of deals.",
+  "description": "Track product prices locally on any store, view price history charts, and get drop alerts—no account or cloud tracking.",
   "host_permissions": [
     "<all_urls>"
   ],
