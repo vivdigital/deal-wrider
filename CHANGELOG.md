@@ -5,6 +5,13 @@ All notable changes to Deal Wrider are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-24
+
+### Changed
+
+- Replaced the extension icons with Fred's approved Option A (Unified KITT Hardware) icon set: `icons/icon16.png`, `icons/icon32.png`, `icons/icon48.png`, `icons/icon128.png`.
+- Added the master vector source `icons/icon.svg` (not included in the release zip).
+
 ## [0.3.0] - 2026-12-23
 
 ### Added
