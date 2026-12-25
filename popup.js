@@ -1,33 +1,38 @@
 // Deal Wrider popup.
 const $ = id => document.getElementById(id);
 let items = {}, settings, tab = null, found = null, currentId = null;
-
-function itemCurrency(item) {
-  return (item && item.currency) || (found && found.currency) || "USD";
-}
-
+function itemCurrency(item) { return (item && item.currency) || (found && found.currency) || "USD"; }
 async function init() {
   items = await dwLoadItems();
   settings = await dwLoadSettings();
   [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   try { $("site-name").textContent = new URL(tab.url).hostname; } catch { $("site-name").textContent = "—"; }
-
   $("check-hours").value = settings.checkHours;
   $("drop-percent").value = settings.dropPercent;
   $("notifications").checked = settings.notifications;
-
-  bindTabs();
-  bindSettings();
-  renderTracked();
+  const openDash = () => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
+  $("open-dashboard").onclick = openDash;
+  $("open-dashboard-2").onclick = openDash;
+  bindTabs(); bindSettings(); renderTracked();
   await detect();
 }
-
 async function detect() {
   found = null;
   try { found = await chrome.tabs.sendMessage(tab.id, { type: "dw-extract" }); } catch { /* no content script */ }
   renderProduct();
 }
-
+function metaLine(item, currency) {
+  const bits = [];
+  const stock = dwStockText(item);
+  if (stock) bits.push(stock);
+  const coupon = dwCouponText(item);
+  if (coupon) bits.push("Coupon: " + coupon);
+  const unit = dwUnitPriceText(item);
+  if (unit) bits.push(unit);
+  const score = dwDealScoreText(item);
+  if (score) bits.push(score);
+  return bits.join(" · ");
+}
 function renderProduct() {
   const has = !!found;
   $("found").hidden = !has;
@@ -37,25 +42,31 @@ function renderProduct() {
   const existing = items[currentId];
   const currency = itemCurrency(existing || found);
   $("p-title").textContent = found.title;
-  $("p-price").textContent = dwMoney(found.price, currency) + (found.coupon ? " + coupon" : "");
+  $("p-price").textContent = dwMoney(found.price, currency);
+  const preview = existing
+    ? { ...existing, stock: found.stock || existing.stock, coupon: found.coupon || existing.coupon }
+    : { ...found, history: [{ t: Date.now(), price: found.price }] };
+  $("p-meta").textContent = metaLine(preview, currency);
   $("p-source").textContent = existing
     ? `Tracking since ${new Date(existing.addedAt).toLocaleDateString()} · via ${found.source}`
     : `Found via ${found.source}`;
   const image = dwSafeImageUrl(found.image);
-  if (image) { $("p-image").src = image; $("p-image").hidden = false; }
-  else $("p-image").hidden = true;
+  if (image) { $("p-image").src = image; $("p-image").hidden = false; } else $("p-image").hidden = true;
   $("target-currency").textContent = currency === "USD" ? "$" : currency + " ";
   $("target").value = existing && existing.targetPrice ? existing.targetPrice
     : Math.floor(found.price * 0.9 * 100) / 100;
-  $("track").textContent = existing ? "Update target price" : "Track this product";
+  $("check-freq").value = (existing && existing.checkFreq) || "normal";
+  $("group").value = (existing && existing.group) || "";
+  $("unit-count").value = (existing && existing.unitCount) || "";
+  $("unit-label").value = (existing && existing.unitLabel) || "";
+  $("track").textContent = existing ? "Update tracking" : "Track this product";
   $("untrack").hidden = !existing;
   drawChart(existing);
   const stats = existing && dwStats(existing);
   $("p-stats").textContent = stats && stats.points > 1
-    ? `Low ${dwMoney(stats.low, currency)} · Avg ${dwMoney(stats.avg, currency)} · High ${dwMoney(stats.high, currency)} · cheaper than ${stats.cheaperThan}% of price checks`
+    ? `Low ${dwMoney(stats.low, currency)} · Avg ${dwMoney(stats.avg, currency)} · High ${dwMoney(stats.high, currency)} · ${dwDealScoreText(existing)}`
     : existing ? "History starts now — checks will build the chart." : "";
 }
-
 function drawChart(item) {
   const canvas = $("chart");
   if (!item || item.history.length < 2) { canvas.hidden = true; return; }
@@ -80,29 +91,34 @@ function drawChart(item) {
     ctx.setLineDash([]);
   }
 }
-
 function renderTracked() {
   const list = $("item-list");
   list.replaceChildren();
   const q = ($("search").value || "").toLowerCase();
-  const all = Object.values(items).sort((a, b) => b.addedAt - a.addedAt);
+  const all = dwSortItems(Object.values(items), "added");
   $("tracked-count").textContent = all.length ? String(all.length) : "";
-  const shown = all.filter(i => i.title.toLowerCase().includes(q) || i.host.includes(q));
+  const shown = all.filter(i => i.title.toLowerCase().includes(q) || i.host.includes(q) ||
+    (i.group || "").toLowerCase().includes(q));
   $("item-list-empty").hidden = shown.length > 0;
   $("item-list-empty").textContent = all.length ? "No tracked products match." : "Nothing tracked yet. Open a product page and hit Track.";
   for (const item of shown) {
     const stats = dwStats(item);
-    const first = item.history[0] && item.history[0].price;
-    const delta = stats && first ? Math.round(100 * (stats.current - first) / first) : 0;
+    const delta = dwDropPercent(item);
     const li = document.createElement("li");
     const image = dwSafeImageUrl(item.image);
     if (image) { const img = document.createElement("img"); img.src = image; li.appendChild(img); }
     const meta = document.createElement("div"); meta.className = "meta";
-    const t = document.createElement("div"); t.className = "t"; t.textContent = item.title;
-    t.title = item.title;
+    const t = document.createElement("div"); t.className = "t"; t.textContent = item.title; t.title = item.title;
     t.onclick = () => chrome.tabs.create({ url: item.url });
     const sub = document.createElement("div"); sub.className = "sub";
-    sub.textContent = `${item.host}${item.targetPrice ? " · target " + dwMoney(item.targetPrice, item.currency) : ""}${item.lastError ? " · last check: " + item.lastError : ""}`;
+    const bits = [item.host];
+    if (item.group) bits.push(item.group);
+    if (item.targetPrice) bits.push("target " + dwMoney(item.targetPrice, item.currency));
+    const extra = metaLine(item, item.currency);
+    if (extra) bits.push(extra);
+    if (item.checkFreq && item.checkFreq !== "normal") bits.push(item.checkFreq);
+    if (item.lastError) bits.push("last check: " + item.lastError);
+    sub.textContent = bits.join(" · ");
     meta.append(t, sub);
     const now = document.createElement("div");
     const price = document.createElement("span");
@@ -128,7 +144,6 @@ function renderTracked() {
     list.appendChild(li);
   }
 }
-
 function bindTabs() {
   document.querySelectorAll("#tabs button").forEach(btn => {
     btn.onclick = () => {
@@ -148,20 +163,34 @@ function bindTabs() {
   };
   $("track").onclick = async () => {
     const target = parseFloat($("target").value) || null;
+    const unitCount = parseFloat($("unit-count").value) || null;
     items = await dwLoadItems();
     const existing = items[currentId];
+    const fields = {
+      targetPrice: target,
+      checkFreq: $("check-freq").value,
+      group: $("group").value.trim().slice(0, 80) || null,
+      unitCount: unitCount > 0 ? unitCount : null,
+      unitLabel: $("unit-label").value.trim().slice(0, 24) || null,
+      stock: found.stock || (existing && existing.stock) || null,
+      coupon: found.coupon || (existing && existing.coupon) || null
+    };
     if (existing) {
-      existing.targetPrice = target;
-      existing.title = found.title; existing.image = dwSafeImageUrl(found.image) || existing.image;
+      Object.assign(existing, fields);
+      existing.title = found.title;
+      existing.image = dwSafeImageUrl(found.image) || existing.image;
       existing.url = found.url; existing.host = found.host;
       if (found.currency) existing.currency = found.currency;
     } else {
+      const point = { t: Date.now(), price: found.price };
+      if (found.stock) point.stock = found.stock;
+      if (found.coupon) point.coupon = found.coupon;
       items[currentId] = {
         id: currentId, url: found.url, host: found.host, title: found.title,
         image: dwSafeImageUrl(found.image), currency: found.currency || "USD",
-        selector: found.selector || null, targetPrice: target,
+        selector: found.selector || null,
         addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
-        history: [{ t: Date.now(), price: found.price }]
+        history: [point], ...fields
       };
     }
     await dwSaveItems(items);
@@ -175,20 +204,16 @@ function bindTabs() {
     renderTracked(); renderProduct();
   };
   $("pick").onclick = async () => {
-    // Picker runs on the page and saves the item itself; close so the
-    // click reaches the page.
     chrome.tabs.sendMessage(tab.id, { type: "dw-pick" }).catch(() => {});
     window.close();
   };
 }
-
 function setImportStatus(text, isError) {
   const el = $("import-status");
   el.hidden = !text;
   el.textContent = text || "";
   el.style.color = isError ? "#f87171" : "#4ade80";
 }
-
 function bindSettings() {
   const save = async () => {
     settings = {
@@ -250,5 +275,4 @@ function bindSettings() {
     }
   };
 }
-
 init();
