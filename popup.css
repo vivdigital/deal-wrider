@@ -85,3 +85,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   background: #14142a; color: #e8e8f0; border: 1px solid #35355a;
   border-radius: 8px; padding: 6px 8px; font: inherit; color-scheme: dark;
 }
+
+/* Optional alert channels (0.8.0) */
+.channels-title { font-size: 13px; margin: 14px 0 4px; color: #e8e8f0; }
+fieldset.channel .field input[type="url"], fieldset.channel .field input[type="password"] {
+  background: #14142a; color: #e8e8f0; border: 1px solid #35355a; border-radius: 8px;
+  padding: 6px 8px; font: inherit; max-width: 170px; width: 170px;
+}
+fieldset.ses .field input[type="email"] {
+  background: #14142a; color: #e8e8f0; border: 1px solid #35355a; border-radius: 8px;
+  padding: 6px 8px; font: inherit;
+}

@@ -46,7 +46,11 @@ Icons are committed in `icons/`, so a GitHub source download works:
   checks before alerting. Several watches can share one page.
 - **Alert feed.** Every alert lands in the dashboard feed with
   before → after, plus Chrome notifications and a badge count.
-- **Optional email via your own AWS SES.** Bring your own SES
+- **Optional phone & chat alerts.** ntfy (recommended — free phone
+  push, no account), plus Discord, Slack, and Pushover webhooks. Each
+  channel is off by default, has a Send test button, and follows your
+  digest and quiet-hours settings. URLs and tokens stay on this device.
+- **Optional email via your own AWS SES (advanced).** Bring your own SES
   credentials (stored only on this device, never synced or exported);
   Deal Wrider signs and sends directly to AWS. No middleman, no
   subscription. Use an IAM user limited to `ses:SendEmail`.

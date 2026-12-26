@@ -26,7 +26,7 @@
     <ol>
       <li id="onboard-step-1"><strong>Pick an element</strong> on any page — price, date, button, text.</li>
       <li id="onboard-step-2" hidden><strong>Set the condition</strong> — below a price, back in stock, tickets open.</li>
-      <li id="onboard-step-3" hidden><strong>Get alerted</strong> — notification, feed, or email via your own AWS SES.</li>
+      <li id="onboard-step-3" hidden><strong>Get alerted</strong> — notification, feed, phone push (ntfy), chat webhook, or email.</li>
     </ol>
     <div class="row buttons">
       <button id="onboard-next" class="primary">Next</button>
@@ -119,8 +119,41 @@
       <label><input type="checkbox" id="vacation-mode"> Vacation mode — pause all scheduled checks</label>
       <div class="row buttons"><button id="flush-digest">Send queued digest now</button></div>
       <p class="hint">Turbo checks every 15 minutes, hot hourly, sleepy daily, normal uses the setting above. Checks run while Chrome is open. History starts the day you track. No account, no paywall, no caps.</p>
+      <h3 class="channels-title">Phone &amp; chat alerts (optional)</h3>
+      <fieldset class="ses channel" id="ch-ntfy">
+        <legend>ntfy — recommended phone push (no account)</legend>
+        <label><input type="checkbox" id="ntfy-enabled"> Send alerts to ntfy</label>
+        <label class="field">Topic URL <input type="url" id="ntfy-url" placeholder="https://ntfy.sh/your-private-topic" autocomplete="off" spellcheck="false"></label>
+        <label class="field">Access token <input type="password" id="ntfy-token" placeholder="optional" autocomplete="off"></label>
+        <div class="row buttons"><button id="ntfy-test">Send test</button></div>
+        <p class="hint" id="ntfy-status" role="status" hidden></p>
+        <p class="hint">Install the free ntfy app, subscribe to a long random private topic, and paste its https:// URL here (ntfy.sh or your own server). Anyone who knows the topic can read it, so keep it secret.</p>
+      </fieldset>
+      <fieldset class="ses channel" id="ch-discord">
+        <legend>Discord webhook</legend>
+        <label><input type="checkbox" id="discord-enabled"> Send alerts to Discord</label>
+        <label class="field">Webhook URL <input type="password" id="discord-url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false"></label>
+        <div class="row buttons"><button id="discord-test">Send test</button></div>
+        <p class="hint" id="discord-status" role="status" hidden></p>
+      </fieldset>
+      <fieldset class="ses channel" id="ch-slack">
+        <legend>Slack incoming webhook</legend>
+        <label><input type="checkbox" id="slack-enabled"> Send alerts to Slack</label>
+        <label class="field">Webhook URL <input type="password" id="slack-url" placeholder="https://hooks.slack.com/services/…" autocomplete="off" spellcheck="false"></label>
+        <div class="row buttons"><button id="slack-test">Send test</button></div>
+        <p class="hint" id="slack-status" role="status" hidden></p>
+      </fieldset>
+      <fieldset class="ses channel" id="ch-pushover">
+        <legend>Pushover</legend>
+        <label><input type="checkbox" id="pushover-enabled"> Send alerts to Pushover</label>
+        <label class="field">App token <input type="password" id="pushover-token" autocomplete="off"></label>
+        <label class="field">User key <input type="password" id="pushover-user" autocomplete="off"></label>
+        <div class="row buttons"><button id="pushover-test">Send test</button></div>
+        <p class="hint" id="pushover-status" role="status" hidden></p>
+      </fieldset>
+      <p class="hint">Channel URLs and tokens stay on this device — never synced, exported, or overwritten by import.</p>
       <fieldset class="ses">
-        <legend>Email alerts via your AWS SES (optional)</legend>
+        <legend>Email alerts via your AWS SES (advanced, optional)</legend>
         <label><input type="checkbox" id="ses-enabled"> Send email alerts</label>
         <label class="field">Region <input type="text" id="ses-region" placeholder="us-east-1"></label>
         <label class="field">From <input type="email" id="ses-from" placeholder="alerts@yourdomain.com"></label>
@@ -141,6 +174,7 @@
     </section>
   </div>
   <script src="shared.js"></script>
+  <script src="alerts.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

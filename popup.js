@@ -22,6 +22,7 @@ async function init() {
   $("open-dashboard-2").onclick = openDash;
   bindTabs(); bindSettings(); renderTracked();
   await loadSes();
+  await loadChannels();
   await detect();
 }
 async function detect() {
@@ -429,3 +430,55 @@ function bindOnboarding() {
   };
 }
 init();
+
+// Optional alert channels: ntfy (recommended), Discord, Slack, Pushover.
+const DW_CHANNEL_FIELDS = {
+  ntfy: { "ntfy-url": "topicUrl", "ntfy-token": "token" },
+  discord: { "discord-url": "webhookUrl" },
+  slack: { "slack-url": "webhookUrl" },
+  pushover: { "pushover-token": "appToken", "pushover-user": "userKey" }
+};
+function channelStatus(id, text, state) {
+  const el = $(id + "-status");
+  el.hidden = !text;
+  el.textContent = text || "";
+  el.style.color = state === "ok" ? "#4ade80" : state === "error" ? "#f87171" : "";
+}
+async function loadChannels() {
+  let channels = await dwLoadAlertChannels();
+  for (const id of DW_ALERT_CHANNEL_IDS) {
+    const cfg = channels[id];
+    $(id + "-enabled").checked = cfg.enabled;
+    for (const [elId, key] of Object.entries(DW_CHANNEL_FIELDS[id])) $(elId).value = cfg[key] || "";
+    const save = async () => {
+      const next = { ...channels[id], enabled: $(id + "-enabled").checked };
+      for (const [elId, key] of Object.entries(DW_CHANNEL_FIELDS[id])) next[key] = $(elId).value.trim();
+      const problem = dwChannelProblem(id, next);
+      if (next.enabled && problem) {
+        // Keep the typed values but don't enable a channel that can't send.
+        next.enabled = false;
+        $(id + "-enabled").checked = false;
+        channels = await dwSaveAlertChannels({ ...channels, [id]: next });
+        channelStatus(id, problem, "error");
+        return false;
+      }
+      channels = await dwSaveAlertChannels({ ...channels, [id]: next });
+      channelStatus(id, "", null);
+      return true;
+    };
+    $(id + "-enabled").onchange = save;
+    for (const elId of Object.keys(DW_CHANNEL_FIELDS[id])) $(elId).onchange = save;
+    $(id + "-test").onclick = async e => {
+      if (!(await save())) return;
+      const problem = dwChannelProblem(id, channels[id]);
+      if (problem) { channelStatus(id, problem, "error"); return; }
+      e.target.disabled = true;
+      channelStatus(id, "Sending…", null);
+      const res = await chrome.runtime.sendMessage({ type: "dw-channel-test", channel: id })
+        .catch(err => ({ ok: false, error: String(err && err.message || err) }));
+      if (res && res.ok) channelStatus(id, "Test sent — check " + DW_ALERT_CHANNEL_NAMES[id] + ".", "ok");
+      else channelStatus(id, "Failed: " + ((res && res.error) || "unknown error"), "error");
+      e.target.disabled = false;
+    };
+  }
+}
