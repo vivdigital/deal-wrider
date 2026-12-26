@@ -1,5 +1,5 @@
 'use strict';
-// Wrider family standing style (Fred, 2026-12-26): Clip Wrider white + Wrider Scanner red wordmark,
+// Wrider family standing style (Fred, 2026-12-26): Clip Wrider white + Wrider Red wordmark,
 // Phone Wrider muted crimson primary/active buttons with crisp white text, no text-shadow.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -7,14 +7,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
-test('popup and dashboard wordmarks use the Clip Wrider white + Wrider Scanner red style', () => {
+test('popup and dashboard wordmarks use the Clip Wrider white + Wrider Red style', () => {
   for (const f of ['popup.html', 'dashboard.html']) {
     assert.ok(read(f).includes('<h1 class="brand">Deal <span>Wrider</span></h1>'), f + ' wordmark markup');
   }
   for (const f of ['popup.css', 'dashboard.css']) {
     const css = read(f);
     assert.ok(css.includes('header h1.brand { font-family: system-ui, sans-serif; font-size: 19px; font-weight: 700; letter-spacing: .3px; color: #f5f5f5; }'), f);
-    assert.ok(css.includes('header h1.brand span { color: #ff3131; }'), f);
+    assert.ok(css.includes('header h1.brand span { color: #ff3131; font-style: italic; }'), f);
   }
 });
 

@@ -157,7 +157,7 @@ opening — on any page." Competitor analysis in COMPETITORS.md.
 
 ### Changed
 
-- Popup header keeps the animated Wrider scanner as a placeholder matching
+- Popup header keeps the animated Wrider Scanner as a placeholder matching
   the Wrider family look, ready to swap for Forge's shared scanner item.
 - Import/export round-trips the new fields (stock, coupon, frequency,
   group, units), sanitized on import.
@@ -170,7 +170,8 @@ opening — on any page." Competitor analysis in COMPETITORS.md.
 
 ### Changed
 
-- Replaced the extension icons with the approved Option A (Unified Wrider Hardware) icon set and added `icons/icon.svg` master source.
+- Replaced the extension icons with the approved Option A (Unified Wrider Scanner
+  Hardware) icon set and added `icons/icon.svg` master source.
 
 ## [0.3.0] - 2026-12-23
 

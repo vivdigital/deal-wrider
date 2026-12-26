@@ -17,7 +17,7 @@ const SLACK = ["https://hooks.slack.com", "services", "T00000000", "B00000000", 
 const PO_TOKEN = "azGDORePK8gMaC0QOYAMyEEuzJnyUi";
 const PO_USER = "uQiRzpo4DXghDmr9QzzfQu27cmVRsG";
 
-const alert = { id: "a1", itemId: "i1", title: "Wrider scanner Lamp", reason: "$19.99 — target hit",
+const alert = { id: "a1", itemId: "i1", title: "Wrider Scanner Lamp", reason: "$19.99 — target hit",
   before: "$29.99", after: "$19.99", url: "https://shop.example/p/lamp?x=1" };
 
 function allEnabled() {
@@ -130,7 +130,7 @@ describe("payload builders — single alert", () => {
     assert.strictEqual(req.headers.Tags, "shopping_cart,bell");
     assert.strictEqual(req.headers.Click, "https://shop.example/p/lamp?x=1");
     assert.ok(!("Authorization" in req.headers));
-    assert.match(req.body, /Wrider scanner Lamp/);
+    assert.match(req.body, /Wrider Scanner Lamp/);
     assert.match(req.body, /Before: \$29\.99/);
     assert.match(req.body, /Now: \$19\.99/);
     const withTok = ch.dwBuildNtfyRequest({ topicUrl: NTFY, token: "tk_secret" }, msg);
@@ -157,7 +157,7 @@ describe("payload builders — single alert", () => {
     assert.strictEqual(body.embeds[0].color, 0xff3131);
     assert.strictEqual(body.embeds[0].url, "https://shop.example/p/lamp?x=1");
     assert.match(body.embeds[0].title, /target hit/);
-    assert.match(body.embeds[0].description, /Wrider scanner Lamp/);
+    assert.match(body.embeds[0].description, /Wrider Scanner Lamp/);
     assert.match(body.embeds[0].description, /Before: \$29\.99/);
   });
   test("Slack text with escaped content and product link", () => {
@@ -174,7 +174,7 @@ describe("payload builders — single alert", () => {
     assert.strictEqual(p.get("token"), PO_TOKEN);
     assert.strictEqual(p.get("user"), PO_USER);
     assert.match(p.get("title"), /target hit/);
-    assert.match(p.get("message"), /Wrider scanner Lamp/);
+    assert.match(p.get("message"), /Wrider Scanner Lamp/);
     assert.strictEqual(p.get("url"), "https://shop.example/p/lamp?x=1");
     assert.strictEqual(p.get("url_title"), "Open product");
   });
@@ -189,7 +189,7 @@ describe("payload builders — digest", () => {
     const req = ch.dwBuildNtfyRequest({ topicUrl: NTFY }, msg);
     assert.strictEqual(req.headers.Priority, "default");
     assert.match(req.headers.Title, /2 alerts/);
-    assert.match(req.body, /Wrider scanner Lamp/);
+    assert.match(req.body, /Wrider Scanner Lamp/);
     assert.match(req.body, /Flux Capacitor/);
     assert.ok(!("Click" in req.headers), "multi-item digest has no single click target");
   });

@@ -204,14 +204,14 @@ function drawChart(canvas, item) {
   const H = canvas.height = 220;
   ctx.clearRect(0, 0, W, H);
   if (pts.length < 2) {
-    ctx.fillStyle = "#9a9ab0"; ctx.font = "24px sans-serif";
+    ctx.fillStyle = "#9a9a9a"; ctx.font = "24px sans-serif";
     ctx.fillText("History starts now", 16, H / 2);
     return;
   }
   const prices = pts.map(p => isFinite(p.price) ? p.price : p.value)
     .filter(v => isFinite(v));
   if (prices.length < 2) {
-    ctx.fillStyle = "#9a9ab0"; ctx.font = "24px sans-serif";
+    ctx.fillStyle = "#9a9a9a"; ctx.font = "24px sans-serif";
     ctx.fillText("Watching for changes", 16, H / 2);
     return;
   }

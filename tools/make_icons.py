@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Deal Wrider icons: price tag outline + red Wrider scanner.
+"""Generate Deal Wrider icons: price tag outline + red Wrider Scanner.
     pip install Pillow && python3 tools/make_icons.py
 """
 import os
