@@ -8,7 +8,7 @@ a sold-out button, a fare, an appointment slot) and watch it for changes.
 Inspired by Keepa, built the other way around: no giant database, no
 account, no server, no paywall, no caps. History starts the day you
 track and gets smarter every day. Part of the Wrider family
-(Night Wrider, Phone Wrider, QR Wrider) — [wrider.dev](https://wrider.dev).
+(Dark Wrider, Phone Wrider, QR Wrider) — [wrider.dev](https://wrider.dev).
 
 ## Install
 
