@@ -1,8 +1,8 @@
 // Deal Wrider background: scheduled price checks + alerts.
 // Fast path fetches HTML; fallback opens inactive muted tab (picked selector
 // first). Hourly alarm tick; per-item frequency decides who is due.
-// No server; optional email via user's own AWS SES. Checks run while Chrome is open.
-importScripts("shared.js");
+// No server; optional alerts via ntfy, Discord, Slack, Pushover, or user's own AWS SES. Checks run while Chrome is open.
+importScripts("shared.js", "alerts.js");
 
 const ALARM = "dw-check";
 const CHECK_TABS_KEY = "dwCheckTabs";
@@ -248,9 +248,37 @@ function checkAll(onlyId, manual) {
   })().finally(() => { checking = null; });
   return checking;
 }
-// Every alert lands in the dashboard feed; notification + optional SES
-// email are delivery channels on top. Feed is written even if
-// notifications are off, so nothing is silently lost.
+// Every alert lands in the dashboard feed; notification + optional extra
+// channels (ntfy, Discord, Slack, Pushover, SES email) are delivery on top.
+// Feed is written even if notifications are off, so nothing is silently lost.
+// Each extra channel fails independently and never blocks the others.
+async function recordChannelFailure(alert, label) {
+  await dwAddAlert(dwMakeAlert({ id: alert.itemId, title: alert.title, url: alert.url },
+    label, null, null));
+}
+async function deliverExtraChannels(msg, sesSubject, sesBody, failTarget, failPrefix) {
+  try {
+    const results = await dwDispatchChannels(await dwLoadAlertChannels(), msg);
+    for (const r of results) {
+      if (r.ok) continue;
+      try {
+        await recordChannelFailure(failTarget,
+          `${failPrefix}${DW_ALERT_CHANNEL_NAMES[r.channel]} failed: ${r.error}`.slice(0, 200));
+      } catch { /* feed write failed; keep going */ }
+    }
+  } catch (e) {
+    console.warn("Deal Wrider alert channels:", e);
+  }
+  try {
+    const ses = await dwLoadSes();
+    if (dwSesConfigured(ses)) await dwSendSesEmail(ses, sesSubject, sesBody);
+  } catch (e) {
+    try {
+      await recordChannelFailure(failTarget,
+        `${failPrefix}email failed: ` + String(e && e.message || e).slice(0, 120));
+    } catch { /* ignore */ }
+  }
+}
 async function deliverAlert(alert, settings) {
   if (settings.notifications) {
     chrome.notifications.create("dw-" + alert.itemId, {
@@ -259,20 +287,13 @@ async function deliverAlert(alert, settings) {
       message: alert.title.slice(0, 120)
     });
   }
-  try {
-    const ses = await dwLoadSes();
-    if (dwSesConfigured(ses)) {
-      await dwSendSesEmail(ses,
-        `Deal Wrider: ${alert.reason}`,
-        `${alert.title}\n${alert.reason}\n` +
-        (alert.before ? `Before: ${alert.before}\n` : "") +
-        (alert.after ? `Now: ${alert.after}\n` : "") +
-        `\n${alert.url}\n\n— Deal Wrider (wrider.dev)`);
-    }
-  } catch (e) {
-    await dwAddAlert(dwMakeAlert({ id: alert.itemId, title: alert.title, url: alert.url },
-      "email failed: " + String(e && e.message || e).slice(0, 120), null, null));
-  }
+  await deliverExtraChannels(dwChannelMessageFromAlert(alert),
+    `Deal Wrider: ${alert.reason}`,
+    `${alert.title}\n${alert.reason}\n` +
+    (alert.before ? `Before: ${alert.before}\n` : "") +
+    (alert.after ? `Now: ${alert.after}\n` : "") +
+    `\n${alert.url}\n\n— Deal Wrider (wrider.dev)`,
+    alert, "");
 }
 async function dispatchAlert(item, reason, before, after, settings) {
   const alert = dwMakeAlert(item, reason, before, after);
@@ -281,7 +302,7 @@ async function dispatchAlert(item, reason, before, after, settings) {
   else await dwQueueDigest(alert); // digest mode or quiet hours
   updateBadge();
 }
-// Flush queued alerts as one digest notification + one SES email.
+// Flush queued alerts as one digest notification + one message per extra channel.
 async function flushDigestIfDue(settings, force) {
   const queue = await dwLoadDigestQueue();
   if (!queue.length) return false;
@@ -298,13 +319,8 @@ async function flushDigestIfDue(settings, force) {
       message: queue.slice(0, 3).map(a => a.title.slice(0, 60)).join(" · ")
     });
   }
-  try {
-    const ses = await dwLoadSes();
-    if (dwSesConfigured(ses)) await dwSendSesEmail(ses, summary.title, summary.body);
-  } catch (e) {
-    await dwAddAlert(dwMakeAlert({ id: "digest", title: "Alert digest", url: "https://wrider.dev" },
-      "digest email failed: " + String(e && e.message || e).slice(0, 120), null, null));
-  }
+  await deliverExtraChannels(dwChannelMessageFromDigest(queue, summary), summary.title, summary.body,
+    { id: "digest", title: "Alert digest", url: "https://wrider.dev" }, "digest ");
   updateBadge();
   return true;
 }
@@ -493,6 +509,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg.type === "dw-channel-test") {
+    (async () => {
+      try {
+        // Only this extension's own pages may trigger test sends.
+        if (!sender || sender.id !== chrome.runtime.id) throw new Error("forbidden");
+        const id = msg.channel;
+        if (!DW_ALERT_CHANNEL_IDS.includes(id)) throw new Error("unknown channel");
+        const cfg = (await dwLoadAlertChannels())[id];
+        const problem = dwChannelProblem(id, cfg);
+        if (problem) throw new Error(problem);
+        await dwSendChannel(id, cfg, dwChannelTestMessage());
+        sendResponse({ ok: true });
+      } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+    })();
+    return true;
+  }
   if (msg.type === "dw-flush-digest") {
     dwLoadSettings().then(settings => flushDigestIfDue(settings, true))
       .then(flushed => sendResponse({ ok: true, flushed }));
@@ -512,4 +544,4 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return false;
 });
 if (typeof module !== "undefined" && module.exports)
-  module.exports = { extractFromHtml, checkViaFetch, checkItem };
+  module.exports = { extractFromHtml, checkViaFetch, checkItem, deliverAlert, flushDigestIfDue };
