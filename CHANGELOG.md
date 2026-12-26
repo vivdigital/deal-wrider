@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-26
+
+### Changed
+
+- Applied the finalized Wrider Family Style Guide: italic bold Wrider wordmark, cool crimson 9-LED Wrider Scanner, Neutral Obsidian surfaces (replacing the indigo background), Machined Soft-Square controls, and muted crimson buttons.
+
 ## [0.8.0] - 2026-12-26
 
 Alert channels release.
