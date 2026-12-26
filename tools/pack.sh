@@ -4,7 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$root/deal-wrider.zip}"
 cd "$root"
 rm -f "$out"
-files=(manifest.json background.js content.js shared.js
+files=(manifest.json background.js content.js shared.js alerts.js
   popup.html popup.js popup.css
   dashboard.html dashboard.js dashboard.css
   README.md CHANGELOG.md

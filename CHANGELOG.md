@@ -3,6 +3,35 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-26
+
+Alert channels release.
+
+### Added
+
+- **ntfy phone push (recommended).** Free, no account: paste an
+  `https://` topic URL (ntfy.sh or self-hosted; plain `http://` only
+  for localhost) and an optional access token. Alerts arrive as push
+  notifications with a tap-through link to the product.
+- **Discord, Slack, and Pushover** as optional alert channels.
+  Discord posts crimson embeds with a clickable title; Slack posts a
+  formatted summary with a product link; Pushover sends a push with
+  an "Open product" link.
+- Each channel has its own **Send test** button with clear
+  success/error feedback, and strict URL/token validation.
+- All channels follow the same delivery rules as Chrome
+  notifications and SES (instant, hourly/daily digest, quiet hours,
+  vacation mode). One failing channel never blocks the others; a
+  failure is recorded in the alert feed.
+
+### Security
+
+- Channel URLs and tokens are stored in `chrome.storage.local`
+  (trusted extension pages only), never synced, never exported, and
+  never overwritten by import. AWS SES stays available as the
+  advanced bring-your-own-key email option.
+- No new permissions.
+
 ## [0.7.0] - 2026-12-26
 
 Templates & splash release. Tagline retained: "Watch any price,

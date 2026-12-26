@@ -68,7 +68,7 @@ function bindBulk() {
     const subset = {};
     for (const id of selected) if (items[id]) subset[id] = items[id];
     downloadJson("deal-wrider-watches.json", dwExportBundle(subset, settings, customTemplates));
-    ioStatus(`Exported ${Object.keys(subset).length} watch(es). SES credentials are never exported.`);
+    ioStatus(`Exported ${Object.keys(subset).length} watch(es). SES credentials and alert channel URLs/tokens are never exported.`);
   };
 }
 function bindTemplatesIo() {
@@ -92,7 +92,7 @@ function bindTemplatesIo() {
   $("export-all").onclick = async () => {
     items = await dwLoadItems(); settings = await dwLoadSettings();
     downloadJson("deal-wrider-export.json", dwExportBundle(items, settings, customTemplates));
-    ioStatus("Exported all watches. SES credentials are never exported.");
+    ioStatus("Exported all watches. SES credentials and alert channel URLs/tokens are never exported.");
   };
   $("import-all").onclick = () => $("import-all-file").click();
   $("import-all-file").onchange = async e => {

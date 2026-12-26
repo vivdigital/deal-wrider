@@ -1046,8 +1046,11 @@ async function dwSaveCustomTemplates(templates) {
   await chrome.storage.local.set({ dwTemplates: clean });
   return clean;
 }
-// Import/export bundle. SES credentials are NEVER included — the bundle is
-// built field-by-field, and tests assert no credential keys appear.
+// Import/export bundle. SES credentials and alert channel URLs/tokens
+// (dwAlertChannels: ntfy, Discord, Slack, Pushover) are NEVER included — the
+// bundle is built field-by-field, and tests assert no credential keys appear.
+// Import only reads items/settings/templates, so a crafted file can never
+// overwrite saved channel config or SES credentials.
 function dwExportBundle(items, settings, templates) {
   return {
     app: "deal-wrider", format: "deal-wrider-export", version: 2,

@@ -1,7 +1,7 @@
 {
   "name": "deal-wrider",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Chrome MV3 universal watcher \u2014 unit tests and packaging helpers",
   "scripts": {
     "test": "node --test tests/*.test.js",
