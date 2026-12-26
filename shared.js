@@ -2,6 +2,7 @@
 // History lives in chrome.storage.local (sync caps items at 8KB).
 const DW_SETTINGS_DEFAULT = { checkHours: 6, dropPercent: 10, notifications: true };
 const DW_HISTORY_MAX = 400;
+const DW_CHECK_FREQS = { hot: 1, normal: null, sleepy: 24 }; // normal = global setting
 
 async function dwLoadItems() {
   const { dwItems } = await chrome.storage.local.get("dwItems");
@@ -24,7 +25,6 @@ async function dwSaveSettings(s) {
   await chrome.storage.sync.set({ dwSettings: s });
 }
 function dwIdFor(url) {
-  // Stable id from URL without tracking params.
   try {
     const u = new URL(url);
     for (const p of [...u.searchParams.keys()])
@@ -51,8 +51,6 @@ function dwNormalizeNumber(raw) {
     else s = s.replace(/,/g, "");
   } else if (lastComma !== -1) {
     const frac = s.slice(lastComma + 1);
-    // 1–2 digits after the last comma: decimal comma ("29,99").
-    // 3 digits: thousands separator ("1,234").
     if (/^\d{1,2}$/.test(frac)) s = s.slice(0, lastComma).replace(/,/g, "") + "." + frac;
     else s = s.replace(/,/g, "");
   } else if (lastDot !== -1) {
@@ -68,7 +66,6 @@ function dwParsePrice(text) {
   if (typeof text === "number") return isFinite(text) && text > 0 ? text : null;
   const s = String(text).trim();
   if (!s) return null;
-  // Last $-amount wins: "was $49.99, now $29.99" means 29.99.
   const dollars = [...s.matchAll(/\$\s*([\d.,]+)/g)];
   if (dollars.length) return dwNormalizeNumber(dollars[dollars.length - 1][1]);
   const euros = [...s.matchAll(/(?:€\s*([\d.,]+)|([\d.,]+)\s*€)/g)];
@@ -100,9 +97,150 @@ function dwStats(item) {
   const cheaperThan = Math.round(100 * prices.filter(p => p > current).length / prices.length);
   return { current, low, high, avg, cheaperThan, points: prices.length };
 }
-// Pure alert logic, unit-tested. prevLow is the low BEFORE the new price.
-// Target alerts fire only on crossing, so staying below target does not
-// re-notify on every later change.
+// Deal score: % of tracked price checks that were more expensive than now.
+function dwDealScore(item) {
+  const stats = dwStats(item || {});
+  return stats && stats.points > 1 ? stats.cheaperThan : null;
+}
+function dwDealScoreText(item) {
+  const score = dwDealScore(item);
+  return score == null ? null : `cheaper than ${score}% of days tracked`;
+}
+function dwUnitPrice(item) {
+  const stats = dwStats(item || {});
+  const count = item && Number(item.unitCount);
+  if (!stats || !isFinite(count) || count <= 0) return null;
+  return stats.current / count;
+}
+function dwUnitPriceText(item) {
+  const unit = dwUnitPrice(item);
+  if (unit == null) return null;
+  const label = typeof item.unitLabel === "string" && item.unitLabel.trim()
+    ? item.unitLabel.trim().slice(0, 24) : "unit";
+  return `${dwMoney(unit, item.currency)}/${label}`;
+}
+// Per-item check frequency: hot 1h, sleepy 24h, normal = global setting.
+function dwCheckIntervalHours(item, settings) {
+  const freq = item && item.checkFreq;
+  if (freq === "hot") return DW_CHECK_FREQS.hot;
+  if (freq === "sleepy") return DW_CHECK_FREQS.sleepy;
+  const global = settings && isFinite(settings.checkHours) ? Number(settings.checkHours) : DW_SETTINGS_DEFAULT.checkHours;
+  return Math.min(72, Math.max(1, global));
+}
+function dwIsDue(item, settings, now) {
+  const at = isFinite(now) ? now : Date.now();
+  const last = item && isFinite(item.lastChecked) ? Number(item.lastChecked) : 0;
+  return at - last >= dwCheckIntervalHours(item, settings) * 3600 * 1000;
+}
+// Multi-store grouping: items sharing a non-empty group name.
+function dwGroupItems(items) {
+  const list = Array.isArray(items) ? items : Object.values(items || {});
+  const byName = new Map();
+  const ungrouped = [];
+  for (const item of list) {
+    const name = typeof item.group === "string" ? item.group.trim() : "";
+    if (!name) { ungrouped.push(item); continue; }
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(item);
+  }
+  const groups = [...byName.entries()].map(([name, members]) => {
+    // Prefer the cheapest in-stock member. An out-of-stock price is not a
+    // buyable deal, so it only wins when every member is out of stock.
+    const buyable = members.filter(m => m.stock !== "out");
+    const pool = buyable.length ? buyable : members;
+    let cheapestId = null, cheapest = Infinity;
+    for (const m of pool) {
+      const s = dwStats(m);
+      if (s && s.current < cheapest) { cheapest = s.current; cheapestId = m.id; }
+    }
+    return { name, items: members, cheapestId };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { groups, ungrouped };
+}
+function dwDropPercent(item) {
+  const hist = (item && item.history) || [];
+  if (hist.length < 2) return 0;
+  const first = hist[0].price, current = hist[hist.length - 1].price;
+  return first > 0 ? Math.round(100 * (current - first) / first) : 0;
+}
+function dwSortItems(items, mode) {
+  const list = [...(Array.isArray(items) ? items : Object.values(items || {}))];
+  const by = {
+    drop: (a, b) => dwDropPercent(a) - dwDropPercent(b),
+    target: (a, b) => {
+      const gap = it => {
+        const s = dwStats(it);
+        return s && it.targetPrice ? (s.current - it.targetPrice) / it.targetPrice : Infinity;
+      };
+      return gap(a) - gap(b);
+    },
+    recent: (a, b) => (b.lastChecked || 0) - (a.lastChecked || 0),
+    score: (a, b) => (dwDealScore(b) ?? -1) - (dwDealScore(a) ?? -1),
+    added: (a, b) => (b.addedAt || 0) - (a.addedAt || 0)
+  };
+  return list.sort(by[mode] || by.added);
+}
+// Stock: "in" | "out" | null (unknown — never guess).
+function dwStockFromAvailability(value) {
+  const s = String(value || "");
+  if (/OutOfStock|SoldOut|Discontinued/i.test(s)) return "out";
+  if (/InStock|LimitedAvailability|PreOrder|PreSale|OnlineOnly|InStoreOnly/i.test(s)) return "in";
+  return null;
+}
+function dwDetectStock(html) {
+  if (!html || typeof html !== "string") return null;
+  for (const m of html.matchAll(/"availability"\s*:\s*"([^"]+)"/gi)) {
+    const stock = dwStockFromAvailability(m[1]);
+    if (stock) return stock;
+  }
+  const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ");
+  if (/\b(currently unavailable|out of stock|sold out|not available online|temporarily out of stock)\b/i.test(text))
+    return "out";
+  if (/\b(in stock|add to cart|add to bag|ship it|pickup today)\b/i.test(text)) return "in";
+  return null;
+}
+// Coupon: { text, amount, percent } or null. Amazon clippable first.
+function dwParseCouponText(raw) {
+  const text = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!text) return null;
+  const pct = text.match(/(\d+(?:\.\d+)?)\s*%/);
+  const amt = text.match(/\$\s*([\d.,]+)/);
+  if (!pct && !amt && !/coupon/i.test(text)) return null;
+  return {
+    text,
+    percent: pct ? Number(pct[1]) : null,
+    amount: amt ? dwParsePrice(amt[0]) : null
+  };
+}
+function dwDetectCoupon(html) {
+  if (!html || typeof html !== "string") return null;
+  const patterns = [
+    /id=["']couponText["'][^>]*>([\s\S]{0,300}?)</i,
+    /class=["'][^"']*couponBadge[^"']*["'][^>]*>([\s\S]{0,300}?)</i,
+    /class=["'][^"']*promoPriceBlockMessage[^"']*["'][^>]*>([\s\S]{0,300}?)</i,
+    />([^<]{0,80}?\bclip(?:ped)?\s+(?:the\s+)?coupon[^<]{0,80})</i,
+    />([^<]{0,80}?\bsave\s+(?:an\s+extra\s+)?(?:\$[\d.,]+|\d+(?:\.\d+)?%)[^<]{0,60}\bcoupon\b[^<]{0,40})</i
+  ];
+  for (const re of patterns) {
+    const m = html.match(re);
+    if (!m) continue;
+    const coupon = dwParseCouponText(m[1].replace(/<[^>]+>/g, " "));
+    if (coupon) return coupon;
+  }
+  return null;
+}
+function dwCouponText(item) {
+  const c = item && item.coupon;
+  if (!c) return null;
+  if (typeof c === "string") return c;
+  return c.text || (c.percent ? `${c.percent}% coupon` : c.amount ? `${dwMoney(c.amount, item.currency)} coupon` : "coupon");
+}
+function dwStockText(item) {
+  if (!item || !item.stock) return null;
+  return item.stock === "out" ? "Out of stock" : item.stock === "in" ? "In stock" : null;
+}
 function dwAlertReasons(item, prevPrice, price, settings, prevLow) {
   const reasons = [];
   const currency = item && item.currency;
@@ -125,7 +263,12 @@ function dwSanitizeSettings(raw) {
   if (typeof raw.notifications === "boolean") s.notifications = raw.notifications;
   return s;
 }
-// Validate imported items so a bad file cannot break rendering.
+function dwSanitizeCoupon(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") return dwParseCouponText(raw);
+  if (typeof raw === "object") return dwParseCouponText(raw.text || "");
+  return null;
+}
 function dwSanitizeItems(raw) {
   const out = {};
   if (!raw || typeof raw !== "object") return out;
@@ -135,7 +278,13 @@ function dwSanitizeItems(raw) {
     if (!url || !/^https?:\/\//.test(url)) continue;
     const history = dwCapHistory(Array.isArray(it.history)
       ? it.history.filter(h => h && isFinite(h.t) && isFinite(h.price) && h.price > 0)
-          .map(h => ({ t: Number(h.t), price: Number(h.price) }))
+          .map(h => {
+            const point = { t: Number(h.t), price: Number(h.price) };
+            if (h.stock === "in" || h.stock === "out") point.stock = h.stock;
+            const coupon = dwSanitizeCoupon(h.coupon);
+            if (coupon) point.coupon = coupon;
+            return point;
+          })
       : []);
     if (!history.length) continue;
     let host = typeof it.host === "string" && it.host.trim() ? it.host.trim().slice(0, 253) : "";
@@ -152,12 +301,17 @@ function dwSanitizeItems(raw) {
       addedAt: isFinite(it.addedAt) ? Number(it.addedAt) : history[0].t,
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : history[history.length - 1].t,
       lastError: typeof it.lastError === "string" ? it.lastError : null,
+      stock: it.stock === "in" || it.stock === "out" ? it.stock : null,
+      coupon: dwSanitizeCoupon(it.coupon),
+      checkFreq: ["hot", "normal", "sleepy"].includes(it.checkFreq) ? it.checkFreq : "normal",
+      unitCount: isFinite(it.unitCount) && it.unitCount > 0 ? Number(it.unitCount) : null,
+      unitLabel: typeof it.unitLabel === "string" ? it.unitLabel.slice(0, 24) : null,
+      group: typeof it.group === "string" && it.group.trim() ? it.group.trim().slice(0, 80) : null,
       history
     };
   }
   return out;
 }
-
 function dwJsonLdPrice(html) {
   for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
@@ -184,9 +338,6 @@ function dwMetaPrice(html) {
                html.match(/content=["']([\d.,]+)["'][^>]*itemprop=["']price["']/i);
   return meta ? dwParsePrice(meta[1]) : null;
 }
-// Amazon HTML: only read the buybox / core price containers, matching
-// content.js adapters. Never take the first .a-offscreen on the page —
-// that is often a struck list price or a sponsored recommendation.
 function dwAmazonHtmlPrice(html) {
   const containers = [
     /id=["']corePriceDisplay_desktop_feature_div["'][\s\S]{0,5000}/i,
@@ -207,15 +358,53 @@ function dwAmazonHtmlPrice(html) {
   }
   return null;
 }
-function dwExtractFromHtml(html) {
+// Store HTML price patterns for adapters whose prices often render in HTML.
+function dwStoreHtmlPrice(html, host) {
   if (!html || typeof html !== "string") return null;
-  return dwJsonLdPrice(html) || dwMetaPrice(html) || dwAmazonHtmlPrice(html);
+  const h = String(host || "").toLowerCase();
+  const patterns = [];
+  if (/(^|\.)costco\.com$/.test(h)) patterns.push(
+    /class=["'][^"']*price[^"']*["'][^>]*>\s*\$([\d,]+\.\d{2})/i,
+    /"price"\s*:\s*"?([\d.]+)"?/i);
+  if (/(^|\.)bjs\.com$/.test(h)) patterns.push(
+    /class=["'][^"']*(?:price|Price)[^"']*["'][^>]*>[\s\S]{0,120}?\$([\d,]+\.\d{2})/i);
+  if (/(^|\.)kohls\.com$/.test(h)) patterns.push(
+    /class=["'][^"']*pdp-price[^"']*["'][^>]*>[\s\S]{0,200}?\$([\d,]+\.\d{2})/i,
+    /"salePrice"\s*:\s*"?([\d.]+)"?/i);
+  if (/(^|\.)homedepot\.com$/.test(h)) patterns.push(
+    /class=["'][^"']*price[^"']*["'][^>]*>[\s\S]{0,200}?\$([\d,]+\.\d{2})/i,
+    /"price"\s*:\s*([\d.]+)/i);
+  if (/(^|\.)lowes\.com$/.test(h)) patterns.push(
+    /class=["'][^"']*(?:price|Price)[^"']*["'][^>]*>[\s\S]{0,200}?\$([\d,]+\.\d{2})/i,
+    /"sellingPrice"\s*:\s*"?([\d.]+)"?/i);
+  for (const re of patterns) {
+    const m = html.match(re);
+    const v = m && dwParsePrice(m[1]);
+    if (v) return v;
+  }
+  return null;
+}
+function dwExtractFromHtml(html, host) {
+  if (!html || typeof html !== "string") return null;
+  return dwJsonLdPrice(html) || dwMetaPrice(html) || dwAmazonHtmlPrice(html) ||
+    dwStoreHtmlPrice(html, host);
+}
+function dwExtractDetailsFromHtml(html, host) {
+  return {
+    price: dwExtractFromHtml(html, host),
+    stock: dwDetectStock(html),
+    coupon: dwDetectCoupon(html)
+  };
 }
 
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
-    DW_HISTORY_MAX, DW_SETTINGS_DEFAULT,
+    DW_HISTORY_MAX, DW_SETTINGS_DEFAULT, DW_CHECK_FREQS,
     dwIdFor, dwParsePrice, dwMoney, dwStats, dwAlertReasons, dwSanitizeItems,
     dwSanitizeSettings, dwCapHistory, dwSafeImageUrl, dwExtractFromHtml,
-    dwAmazonHtmlPrice, dwJsonLdPrice, dwMetaPrice
+    dwExtractDetailsFromHtml, dwAmazonHtmlPrice, dwJsonLdPrice, dwMetaPrice,
+    dwStoreHtmlPrice, dwDetectStock, dwStockFromAvailability, dwDetectCoupon,
+    dwParseCouponText, dwDealScore, dwDealScoreText, dwUnitPrice, dwUnitPriceText,
+    dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,
+    dwCouponText, dwStockText, dwSanitizeCoupon
   };
