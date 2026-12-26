@@ -334,19 +334,28 @@ async function loadSes() {
   $("ses-key").value = ses.accessKeyId || "";
   $("ses-secret").value = ses.secretAccessKey || "";
   const save = async () => {
+    const region = $("ses-region").value.trim() || "us-east-1";
+    const status = $("ses-status");
+    if (!dwValidSesRegion(region)) {
+      status.hidden = false;
+      status.textContent = "Invalid AWS region — use a region like us-east-1. SES settings not saved.";
+      status.style.color = "#f87171";
+      return false;
+    }
     await dwSaveSes({
       enabled: $("ses-enabled").checked,
-      region: $("ses-region").value.trim() || "us-east-1",
+      region,
       from: $("ses-from").value.trim(),
       to: $("ses-to").value.trim(),
       accessKeyId: $("ses-key").value.trim(),
       secretAccessKey: $("ses-secret").value.trim()
     });
+    return true;
   };
   for (const id of ["ses-enabled","ses-region","ses-from","ses-to","ses-key","ses-secret"])
     $(id).onchange = save;
   $("ses-test").onclick = async e => {
-    await save();
+    if (!(await save())) return;
     e.target.disabled = true;
     const status = $("ses-status");
     status.hidden = false; status.textContent = "Sending…"; status.style.color = "";

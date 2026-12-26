@@ -32,8 +32,19 @@ async function cleanupCheckTabs() {
   }
   await chrome.storage.local.set({ [CHECK_TABS_KEY]: [] });
 }
-chrome.runtime.onInstalled.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
-chrome.runtime.onStartup.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
+// Keep chrome.storage.local readable only by trusted extension pages and the
+// service worker, so content scripts on websites cannot read saved AWS SES
+// credentials. Content scripts save picks through background messages.
+function restrictLocalStorage() {
+  if (chrome.storage?.local?.setAccessLevel) {
+    try {
+      Promise.resolve(chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })).catch(() => {});
+    } catch { /* older Chrome */ }
+  }
+}
+restrictLocalStorage();
+chrome.runtime.onInstalled.addListener(() => { restrictLocalStorage(); schedule(); updateBadge(); cleanupCheckTabs(); });
+chrome.runtime.onStartup.addListener(() => { restrictLocalStorage(); schedule(); updateBadge(); cleanupCheckTabs(); });
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== ALARM) return;
   await flushDigestIfDue(await dwLoadSettings());
@@ -64,6 +75,17 @@ async function checkViaFetch(item) {
       if (price) return { ok: true, method: "html", price,
         stock: details.stock, coupon: details.coupon };
     }
+    // Picked element missing from the static HTML (JS-rendered, complex
+    // selector, or no price inside it). Never substitute the whole page's
+    // price: report a miss so checkItem opens the live tab instead.
+    return { ok: false, method: "html", reason: "watched element not in static HTML",
+      stock: details.stock, coupon: details.coupon };
+  }
+  if (item.watchType && item.watchType !== "price") {
+    // Element watch without a selector: a page-wide price is not the
+    // watched element, so never report it as a successful read.
+    return { ok: false, method: "html", reason: "watched element not in static HTML",
+      stock: details.stock, coupon: details.coupon };
   }
   if (!details.price) return { ok: false, method: "html", reason: "price not found", stock: details.stock, coupon: details.coupon };
   return { ok: true, method: "html", price: details.price, stock: details.stock, coupon: details.coupon };
@@ -316,7 +338,145 @@ async function updateBadge(items) {
   await chrome.action.setBadgeText({ text: total ? String(total) : "" });
   await chrome.action.setBadgeBackgroundColor({ color: "#ff3131" });
 }
+// Picks made by the content script. chrome.storage.local is restricted to
+// trusted contexts, so the content script sends the pick here to be saved.
+let pickWrites = Promise.resolve();
+function queuePickWrite(fn) {
+  const run = pickWrites.then(fn, fn);
+  pickWrites = run.catch(() => {});
+  return run;
+}
+function validPickUrl(url) {
+  return typeof url === "string" && /^https?:\/\//.test(url) && url.length <= 4000;
+}
+function cleanObs(obs) {
+  const o = obs && typeof obs === "object" ? obs : {};
+  return {
+    text: typeof o.text === "string" ? o.text.slice(0, 5000) : "",
+    value: isFinite(o.value) && o.value !== null ? Number(o.value) : null,
+    price: isFinite(o.price) && o.price > 0 ? Number(o.price) : null,
+    availability: o.availability === "in" || o.availability === "out" ? o.availability : null,
+    tag: typeof o.tag === "string" ? o.tag.slice(0, 32) : null
+  };
+}
+async function savePickedPrice(pick) {
+  const p = pick && typeof pick === "object" ? pick : {};
+  if (!validPickUrl(p.url)) return { ok: false, error: "bad url" };
+  const price = Number(p.price);
+  if (!isFinite(price) || price <= 0) return { ok: false, error: "bad price" };
+  const id = dwIdFor(p.url);
+  const items = await dwLoadItems();
+  const currency = (items[id] && items[id].currency) || "USD";
+  const stock = p.stock === "in" || p.stock === "out" ? p.stock : null;
+  const coupon = dwSanitizeCoupon(p.coupon);
+  const selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const point = { t: Date.now(), price };
+  if (stock) point.stock = stock;
+  if (coupon) point.coupon = coupon;
+  const existing = !!items[id];
+  if (existing) {
+    items[id].selector = selector;
+    items[id].lastChecked = Date.now();
+    items[id].stock = stock; items[id].coupon = coupon;
+    const hist = items[id].history || (items[id].history = []);
+    if (!hist.length || hist[hist.length - 1].price !== price) hist.push(point);
+    items[id].history = dwCapHistory(hist);
+  } else {
+    let host = "";
+    try { host = new URL(p.url).hostname; } catch { /* validated above */ }
+    items[id] = {
+      id, url: p.url, host, title: typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url,
+      image: null, currency: "USD", selector,
+      targetPrice: Math.floor(price * 0.9 * 100) / 100,
+      addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
+      stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
+      paused: false, ignorePatterns: [], tolerancePercent: null,
+      minChangePercent: null, failStreak: 0, lastCheckMs: null,
+      lastMethod: null, lastSuccessAt: Date.now(), templateId: null,
+      history: [point]
+    };
+  }
+  await dwSaveItems(items);
+  return { ok: true, existing, currency };
+}
+async function saveRepickedWatch(pick) {
+  const p = pick && typeof pick === "object" ? pick : {};
+  const items = await dwLoadItems();
+  const item = typeof p.repickId === "string" ? items[p.repickId] : null;
+  if (!item) return { ok: false, error: "watch no longer exists" };
+  const obs = cleanObs(p.obs);
+  const now = Date.now();
+  item.selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  item.snapshot = obs.text; item.value = obs.value;
+  item.elementTag = obs.tag;
+  item.lastChecked = now; item.lastSuccessAt = now;
+  item.lastError = null; item.failStreak = 0; item.pendingSnapshot = null;
+  if (obs.availability) item.stock = obs.availability;
+  const point = { t: now, text: obs.text.slice(0, 500) };
+  if (obs.value != null) point.value = obs.value;
+  if (item.watchType === "price" && obs.price) point.price = obs.price;
+  item.history = dwCapHistory([...(item.history || []), point]);
+  await dwSaveItems(items);
+  return { ok: true, id: item.id };
+}
+async function savePickedWatch(pick) {
+  const p = pick && typeof pick === "object" ? pick : {};
+  if (!validPickUrl(p.url)) return { ok: false, error: "bad url" };
+  const selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const watchType = DW_WATCH_TYPES.includes(p.watchType) ? p.watchType : "text";
+  const preset = p.preset && typeof p.preset === "object" ? p.preset : null;
+  const obs = cleanObs(p.obs);
+  const id = dwWatchId(p.url, selector, watchType);
+  const items = await dwLoadItems();
+  const now = Date.now();
+  const point = { t: now, text: obs.text.slice(0, 500) };
+  if (obs.value != null) point.value = obs.value;
+  if (watchType === "price" && obs.price) point.price = obs.price;
+  if (obs.availability) point.stock = obs.availability;
+  const existing = !!items[id];
+  if (existing) {
+    items[id].snapshot = obs.text; items[id].value = obs.value;
+    items[id].lastChecked = now; items[id].lastError = null;
+    items[id].failStreak = 0; items[id].lastSuccessAt = now;
+  } else {
+    let host = "";
+    try { host = new URL(p.url).hostname; } catch { /* validated above */ }
+    const title = typeof p.title === "string" ? p.title : "";
+    items[id] = {
+      id, url: p.url, host,
+      title: (title + " — " + obs.text.slice(0, 60)).slice(0, 300),
+      image: null, currency: "USD", selector,
+      targetPrice: watchType === "price" && obs.price
+        ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
+      addedAt: now, lastChecked: now, lastError: null,
+      stock: obs.availability, coupon: null,
+      checkFreq: ["turbo", "hot", "normal", "sleepy"].includes(preset && preset.checkFreq) ? preset.checkFreq : "normal",
+      unitCount: null, unitLabel: null, group: null,
+      watchType,
+      condition: dwSanitizeCondition(preset && preset.condition, watchType),
+      snapshot: obs.text, value: obs.value,
+      confirmChange: preset ? preset.confirmChange === true : watchType === "text",
+      templateId: preset && typeof preset.id === "string" ? preset.id.slice(0, 80) : null,
+      paused: false, ignorePatterns: [], tolerancePercent: null,
+      minChangePercent: null, failStreak: 0, lastCheckMs: null,
+      lastMethod: null, lastSuccessAt: now,
+      pendingSnapshot: null, elementTag: obs.tag,
+      history: [point]
+    };
+  }
+  await dwSaveItems(items);
+  return { ok: true, id, existing, conditionText: existing ? null : dwConditionText(items[id]) };
+}
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === "dw-picked-price" || msg.type === "dw-picked-watch" || msg.type === "dw-repick-watch") {
+    // Only this extension's own content scripts / pages may save picks.
+    if (!sender || sender.id !== chrome.runtime.id) { sendResponse({ ok: false, error: "forbidden" }); return false; }
+    const fn = msg.type === "dw-picked-price" ? savePickedPrice
+      : msg.type === "dw-picked-watch" ? savePickedWatch : saveRepickedWatch;
+    queuePickWrite(() => fn(msg.pick))
+      .then(sendResponse, e => sendResponse({ ok: false, error: String(e && e.message || e) }));
+    return true;
+  }
   if (msg.type === "dw-check-now") {
     checkAll(msg.id, true).then(() => sendResponse({ ok: true }));
     return true;
@@ -352,4 +512,4 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return false;
 });
 if (typeof module !== "undefined" && module.exports)
-  module.exports = { extractFromHtml };
+  module.exports = { extractFromHtml, checkViaFetch, checkItem };

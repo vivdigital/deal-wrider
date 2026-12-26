@@ -229,39 +229,23 @@
       const coupon = couponFromDom(adapterForHost());
       cleanup();
       const id = dwIdFor(location.href);
-      chrome.storage.local.get("dwItems").then(({ dwItems }) => {
-        const items = dwItems || {};
-        const currency = (items[id] && items[id].currency) || "USD";
-        const point = { t: Date.now(), price };
-        if (stock) point.stock = stock;
-        if (coupon) point.coupon = coupon;
-        if (items[id]) {
-          items[id].selector = selector;
-          items[id].lastChecked = Date.now();
-          items[id].stock = stock; items[id].coupon = coupon;
-          const hist = items[id].history || (items[id].history = []);
-          if (!hist.length || hist[hist.length - 1].price !== price) hist.push(point);
-          items[id].history = dwCapHistory(hist);
-          chrome.storage.local.set({ dwItems: items });
-          const done = showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, currency), "#4ade80");
-          setTimeout(() => done.remove(), 2500);
-        } else {
-          items[id] = {
-            id, url: location.href, host: location.hostname, title: document.title,
-            image: null, currency: "USD", selector,
-            targetPrice: Math.floor(price * 0.9 * 100) / 100,
-            addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
-            stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
-            paused: false, ignorePatterns: [], tolerancePercent: null,
-            minChangePercent: null, failStreak: 0, lastCheckMs: null,
-            lastMethod: null, lastSuccessAt: Date.now(), templateId: null,
-            history: [point]
-          };
-          chrome.storage.local.set({ dwItems: items });
-          const done = showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
-          setTimeout(() => done.remove(), 2500);
-        }
+      // Storage is restricted to trusted extension pages, so the background
+      // service worker saves the pick.
+      chrome.runtime.sendMessage({
+        type: "dw-picked-price",
+        pick: { id, url: location.href, host: location.hostname, title: document.title,
+          selector, price, stock, coupon }
+      }).then(res => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
+        const done = res.existing
+          ? showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, res.currency || "USD"), "#4ade80")
+          : showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
+        setTimeout(() => done.remove(), 2500);
         sendResponse({ price, stock, coupon });
+      }).catch(() => {
+        const fail = showBanner("Deal Wrider: could not save this pick — try again", "#f87171");
+        setTimeout(() => fail.remove(), 3000);
+        sendResponse(null);
       });
     };
     const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
@@ -318,69 +302,39 @@
       const watchType = (preset && preset.watchType) || dwInferWatchType(obs.text);
       cleanup();
       if (preset && preset.repickId) {
-        chrome.storage.local.get("dwItems").then(({ dwItems }) => {
-          const items = dwItems || {};
-          const item = items[preset.repickId];
-          if (!item) { sendResponse({ ok: false, error: "watch no longer exists" }); return; }
-          const now = Date.now();
-          item.selector = selector;
-          item.snapshot = obs.text; item.value = obs.value;
-          item.elementTag = obs.tag;
-          item.lastChecked = now; item.lastSuccessAt = now;
-          item.lastError = null; item.failStreak = 0; item.pendingSnapshot = null;
-          if (obs.availability) item.stock = obs.availability;
-          const point = { t: now, text: obs.text.slice(0, 500) };
-          if (obs.value != null) point.value = obs.value;
-          if (item.watchType === "price" && obs.price) point.price = obs.price;
-          item.history = dwCapHistory([...(item.history || []), point]);
-          chrome.storage.local.set({ dwItems: items });
+        chrome.runtime.sendMessage({
+          type: "dw-repick-watch",
+          pick: { repickId: preset.repickId, selector, obs }
+        }).then(res => {
+          if (!res || !res.ok) {
+            sendResponse({ ok: false, error: (res && res.error) || "watch no longer exists" });
+            return;
+          }
           const done = showBanner("Deal Wrider: element re-picked — watch healthy again", "#4ade80");
           setTimeout(() => done.remove(), 3000);
-          sendResponse({ ok: true, id: item.id, repicked: true });
-        });
+          sendResponse({ ok: true, id: res.id, repicked: true });
+        }).catch(() => sendResponse({ ok: false, error: "could not save" }));
         return;
       }
       const id = dwWatchId(location.href, selector, watchType);
-      chrome.storage.local.get("dwItems").then(({ dwItems }) => {
-        const items = dwItems || {};
-        const now = Date.now();
-        const point = { t: now, text: obs.text.slice(0, 500) };
-        if (obs.value != null) point.value = obs.value;
-        if (watchType === "price" && obs.price) point.price = obs.price;
-        if (obs.availability) point.stock = obs.availability;
-        if (items[id]) {
-          items[id].snapshot = obs.text; items[id].value = obs.value;
-          items[id].lastChecked = now; items[id].lastError = null;
-          items[id].failStreak = 0; items[id].lastSuccessAt = now;
-          const done = showBanner("Deal Wrider: already watching that — snapshot updated", "#4ade80");
-          setTimeout(() => done.remove(), 2500);
-        } else {
-          items[id] = {
-            id, url: location.href, host: location.hostname,
-            title: (document.title + " — " + obs.text.slice(0, 60)).slice(0, 300),
-            image: null, currency: "USD", selector,
-            targetPrice: watchType === "price" && obs.price
-              ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
-            addedAt: now, lastChecked: now, lastError: null,
-            stock: obs.availability, coupon: null,
-            checkFreq: (preset && preset.checkFreq) || "normal",
-            unitCount: null, unitLabel: null, group: null,
-            watchType,
-            condition: dwSanitizeCondition(preset && preset.condition, watchType),
-            snapshot: obs.text, value: obs.value,
-            confirmChange: preset ? preset.confirmChange === true : watchType === "text",
-            templateId: (preset && preset.id) || null,
-            paused: false, ignorePatterns: [], tolerancePercent: null,
-            minChangePercent: null, failStreak: 0, lastCheckMs: null,
-            lastMethod: null, lastSuccessAt: now,
-            pendingSnapshot: null, elementTag: obs.tag,
-            history: [point]
-          };
-          const done = showBanner("Deal Wrider: watching — " + dwConditionText(items[id]), "#4ade80");
-          setTimeout(() => done.remove(), 3000);
-        }
-        chrome.storage.local.set({ dwItems: items });
+      chrome.runtime.sendMessage({
+        type: "dw-picked-watch",
+        pick: { id, url: location.href, host: location.hostname, title: document.title,
+          selector, watchType, obs,
+          preset: preset ? { id: preset.id || null, condition: preset.condition || null,
+            checkFreq: preset.checkFreq || null,
+            confirmChange: typeof preset.confirmChange === "boolean" ? preset.confirmChange : null } : null }
+      }).then(res => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
+        const done = res.existing
+          ? showBanner("Deal Wrider: already watching that — snapshot updated", "#4ade80")
+          : showBanner("Deal Wrider: watching — " + (res.conditionText || ""), "#4ade80");
+        setTimeout(() => done.remove(), res.existing ? 2500 : 3000);
         sendResponse({ ok: true, id, watchType });
+      }).catch(() => {
+        const fail = showBanner("Deal Wrider: could not save this watch — try again", "#f87171");
+        setTimeout(() => fail.remove(), 3000);
+        sendResponse(null);
       });
     };
     const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };

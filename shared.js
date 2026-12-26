@@ -153,8 +153,12 @@ function dwGroupItems(items) {
     byName.get(name).push(item);
   }
   const groups = [...byName.entries()].map(([name, members]) => {
+    // Prefer the cheapest in-stock member. An out-of-stock price is not a
+    // buyable deal, so it only wins when every member is out of stock.
+    const buyable = members.filter(m => m.stock !== "out");
+    const pool = buyable.length ? buyable : members;
     let cheapestId = null, cheapest = Infinity;
-    for (const m of members) {
+    for (const m of pool) {
       const s = dwStats(m);
       if (s && s.current < cheapest) { cheapest = s.current; cheapestId = m.id; }
     }
@@ -639,8 +643,15 @@ async function dwLoadSes() {
 async function dwSaveSes(ses) {
   await chrome.storage.local.set({ dwSes: { ...DW_SES_DEFAULT, ...(ses || {}) } });
 }
+// AWS region names look like us-east-1, eu-west-2, us-gov-west-1.
+// Anything else (slashes, #, dots, uppercase) is rejected so the region can
+// never redirect the signed request to a non-AWS host.
+const DW_SES_REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d+$/;
+function dwValidSesRegion(region) {
+  return typeof region === "string" && region.length <= 32 && DW_SES_REGION_RE.test(region);
+}
 function dwSesConfigured(ses) {
-  return !!(ses && ses.enabled && ses.region && ses.from && ses.to &&
+  return !!(ses && ses.enabled && dwValidSesRegion(ses.region) && ses.from && ses.to &&
     ses.accessKeyId && ses.secretAccessKey);
 }
 async function dwSha256Hex(text) {
@@ -655,6 +666,8 @@ async function dwHmac(key, text) {
 }
 // Build a signed SES v2 SendEmail request. Pure given `date`; testable.
 async function dwSesSignRequest(ses, subject, bodyText, date) {
+  if (!dwValidSesRegion(ses && ses.region))
+    throw new Error("Invalid AWS region — use a region like us-east-1");
   const now = date instanceof Date ? date : new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
@@ -1079,7 +1092,7 @@ if (typeof module !== "undefined" && module.exports)
     DW_WATCH_TYPES, DW_CONDITIONS, DW_ALERTS_MAX, DW_SES_DEFAULT,
     dwWatchId, dwSanitizeCondition, dwNormalizeText, dwExtractNumber,
     dwAvailabilityFromText, dwInferWatchType, dwConditionText, dwEvaluateWatch,
-    dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex,
+    dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex, dwValidSesRegion,
     DW_ALERT_MODES, dwValidClock, dwClampPercent, dwSanitizeIgnorePatterns,
     dwApplyIgnorePatterns, dwPercentChange, dwNextCheckAt, dwWatchHealth,
     dwDiagnosticsText, dwInQuietHours, dwQuietEndsAt, dwDigestDueAt,

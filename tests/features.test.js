@@ -73,6 +73,11 @@ describe("grouping and sorting", () => {
     const { groups, ungrouped } = dwGroupItems([a, b, c]);
     assert.equal(groups.length, 1);
     assert.equal(groups[0].cheapestId, "b");
+    const out = { ...b, id: "b", stock: "out" };
+    const stocked = dwGroupItems([a, out, c]);
+    assert.equal(stocked.groups[0].cheapestId, "a");
+    const bothOut = dwGroupItems([{ ...a, stock: "out" }, out]);
+    assert.equal(bothOut.groups[0].cheapestId, "b");
     assert.equal(ungrouped.length, 1);
   });
   it("sorts by drop, target closeness, recency", () => {
