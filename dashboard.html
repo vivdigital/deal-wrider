@@ -11,28 +11,73 @@
     <div>
       <h1>Deal Wrider</h1>
       <p id="summary">—</p>
+      <p id="stats-header" aria-label="Watch statistics"></p>
     </div>
-    <div class="toolbar">
-      <input type="search" id="search" placeholder="Search title, store, or group…">
-      <select id="sort" title="Sort">
+    <div class="toolbar" role="toolbar" aria-label="Dashboard actions">
+      <input type="search" id="search" placeholder="Search title, store, or group…  ( / )" aria-label="Search watches">
+      <select id="sort" title="Sort" aria-label="Sort watches">
         <option value="drop">Biggest drop %</option>
         <option value="target">Closest to target</option>
         <option value="recent">Recently checked</option>
         <option value="score">Deal score</option>
         <option value="added">Recently added</option>
       </select>
-      <select id="filter" title="Filter">
+      <select id="filter" title="Filter" aria-label="Filter watches">
         <option value="all">All</option>
         <option value="in">In stock</option>
         <option value="out">Out of stock</option>
         <option value="coupon">Has coupon</option>
         <option value="target">At/below target</option>
+        <option value="paused">Paused</option>
+        <option value="failing">Needs attention</option>
+        <option value="type-price">Prices</option>
+        <option value="type-stock">Stock</option>
+        <option value="type-text">Text changes</option>
+        <option value="type-number">Numbers</option>
+        <option value="type-availability">Openings / availability</option>
       </select>
-      <button id="check-all">Check all now</button>
+      <button id="check-all" aria-label="Check all watches now">Check all now</button>
+      <button id="vacation" aria-pressed="false" title="Pause all scheduled checks (vacation mode)">Vacation mode</button>
+      <button id="shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     </div>
   </header>
+  <p id="shortcuts" class="hint" hidden>Keyboard: <kbd>/</kbd> search · <kbd>c</kbd> check all · <kbd>v</kbd> vacation mode · <kbd>Esc</kbd> clear selection/search · <kbd>?</kbd> this help</p>
+  <section id="bulk-bar" hidden aria-label="Bulk actions">
+    <strong id="bulk-count"></strong>
+    <button id="bulk-pause">Pause</button>
+    <button id="bulk-resume">Resume</button>
+    <button id="bulk-export">Export selected</button>
+    <button id="bulk-delete">Delete</button>
+    <button id="bulk-clear">Clear selection</button>
+  </section>
+  <section id="alert-feed" hidden>
+    <h2 class="group-name">Alert feed <button id="alerts-read">Mark all read</button></h2>
+    <ul id="alert-list"></ul>
+  </section>
   <main id="board"></main>
-  <p id="empty" class="hint" hidden>Nothing tracked yet. Open a product page and hit Track in the popup.</p>
+  <section id="empty" hidden>
+    <h2>Watch anything in three steps</h2>
+    <ol class="steps">
+      <li><strong>Pick an element</strong> — open any page, hit “Watch anything”, click a price, date, button, or text.</li>
+      <li><strong>Set the condition</strong> — below a price, back in stock, text appears, tickets open.</li>
+      <li><strong>Get alerted</strong> — notification, alert feed, or email via your own AWS SES. No account, no caps.</li>
+    </ol>
+    <p class="hint">Or start from a template below — Broadway lottery, Met rush, restock, fare, appointment slot.</p>
+  </section>
+  <section id="templates" aria-label="Watch templates">
+    <h2 class="group-name">Templates <span class="hint">(one-click guided setups · shareable via wrider.dev)</span></h2>
+    <div id="template-grid" class="grid"></div>
+    <div class="row-buttons">
+      <button id="export-templates">Export templates</button>
+      <button id="import-templates">Import templates</button>
+      <input type="file" id="import-templates-file" accept="application/json" hidden>
+      <button id="export-all">Export all watches</button>
+      <button id="import-all">Import watches</button>
+      <input type="file" id="import-all-file" accept="application/json" hidden>
+      <span id="io-status" class="hint" role="status"></span>
+    </div>
+  </section>
+  <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Watch any price, restock, or opening — on any page. Checks run while Chrome is open.</p>
   <script src="shared.js"></script>
   <script src="dashboard.js"></script>
 </body>

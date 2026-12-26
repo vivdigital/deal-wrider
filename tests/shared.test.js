@@ -115,8 +115,13 @@ describe("helpers", () => {
   });
 
   it("sanitizes imported settings into allowed ranges", () => {
-    assert.deepEqual(dwSanitizeSettings({ checkHours: 0, dropPercent: 200, notifications: "yes" }), {
-      checkHours: 1, dropPercent: 90, notifications: true
+    const clean = dwSanitizeSettings({ checkHours: 0, dropPercent: 200, notifications: "yes" });
+    assert.equal(clean.checkHours, 1);
+    assert.equal(clean.dropPercent, 90);
+    assert.equal(clean.notifications, true);
+    assert.deepEqual(clean, {
+      checkHours: 1, dropPercent: 90, notifications: true, alertMode: "instant", quietEnabled: false,
+      quietStart: "22:00", quietEnd: "07:00", vacationMode: false, onboarded: false
     });
   });
 });
