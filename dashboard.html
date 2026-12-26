@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Deal Wrider Dashboard</title>
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+  <header>
+    <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <div>
+      <h1>Deal Wrider</h1>
+      <p id="summary">—</p>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="search" placeholder="Search title, store, or group…">
+      <select id="sort" title="Sort">
+        <option value="drop">Biggest drop %</option>
+        <option value="target">Closest to target</option>
+        <option value="recent">Recently checked</option>
+        <option value="score">Deal score</option>
+        <option value="added">Recently added</option>
+      </select>
+      <select id="filter" title="Filter">
+        <option value="all">All</option>
+        <option value="in">In stock</option>
+        <option value="out">Out of stock</option>
+        <option value="coupon">Has coupon</option>
+        <option value="target">At/below target</option>
+      </select>
+      <button id="check-all">Check all now</button>
+    </div>
+  </header>
+  <main id="board"></main>
+  <p id="empty" class="hint" hidden>Nothing tracked yet. Open a product page and hit Track in the popup.</p>
+  <script src="shared.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

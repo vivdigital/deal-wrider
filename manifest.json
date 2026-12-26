@@ -1,45 +1,16 @@
 {
   "action": {
-    "default_icon": {
-      "128": "icons/icon128.png",
-      "16": "icons/icon16.png",
-      "32": "icons/icon32.png",
-      "48": "icons/icon48.png"
-    },
+    "default_icon": { "128": "icons/icon128.png", "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" },
     "default_popup": "popup.html",
     "default_title": "Deal Wrider"
   },
-  "background": {
-    "service_worker": "background.js"
-  },
-  "content_scripts": [
-    {
-      "js": [
-        "shared.js",
-        "content.js"
-      ],
-      "matches": [
-        "<all_urls>"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "js": ["shared.js", "content.js"], "matches": ["<all_urls>"], "run_at": "document_idle" }],
   "description": "Track product prices locally on any store, view price history charts, and get drop alerts—no account or cloud tracking.",
-  "host_permissions": [
-    "<all_urls>"
-  ],
-  "icons": {
-    "128": "icons/icon128.png",
-    "16": "icons/icon16.png",
-    "32": "icons/icon32.png",
-    "48": "icons/icon48.png"
-  },
+  "host_permissions": ["<all_urls>"],
+  "icons": { "128": "icons/icon128.png", "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" },
   "manifest_version": 3,
-  "name": "Deal Wrider \u2014 Price Tracker",
-  "permissions": [
-    "storage",
-    "alarms",
-    "notifications"
-  ],
-  "version": "0.3.1"
+  "name": "Deal Wrider — Price Tracker",
+  "permissions": ["storage", "alarms", "notifications"],
+  "version": "0.4.0"
 }

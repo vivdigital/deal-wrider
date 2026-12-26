@@ -2,7 +2,6 @@
 // and let the user click a price manually when extraction fails.
 (() => {
   "use strict";
-
   function text(sel) {
     const el = document.querySelector(sel);
     return el ? el.textContent.trim() : null;
@@ -11,7 +10,37 @@
     const el = document.querySelector(sel);
     return el ? el.getAttribute(name) : null;
   }
-
+  function stockFromDom() {
+    const avail = attr('[itemprop="availability"]', "href") ||
+      attr('[itemprop="availability"]', "content") ||
+      attr('link[itemprop="availability"]', "href");
+    const fromMeta = dwStockFromAvailability(avail);
+    if (fromMeta) return fromMeta;
+    const body = (document.body && document.body.innerText || "").slice(0, 30000);
+    if (/\b(currently unavailable|out of stock|sold out|not available online|temporarily out of stock)\b/i.test(body))
+      return "out";
+    if (document.querySelector("#add-to-cart-button, [data-test='shipItButton'], [data-testid='add-to-cart-button']") ||
+        /\b(in stock|add to cart|add to bag)\b/i.test(body)) return "in";
+    return null;
+  }
+  function couponFromDom(adapter) {
+    const selectors = [
+      "#couponText", ".couponBadge", ".promoPriceBlockMessage",
+      "[class*='coupon' i]", "[data-testid*='coupon' i]"
+    ];
+    if (adapter && adapter.coupon) selectors.unshift(adapter.coupon);
+    for (const sel of selectors) {
+      try {
+        for (const el of document.querySelectorAll(sel)) {
+          const coupon = dwParseCouponText(el.textContent);
+          if (coupon && (coupon.percent || coupon.amount || /clip/i.test(coupon.text))) return coupon;
+        }
+      } catch { /* bad selector */ }
+    }
+    const body = (document.body && document.body.innerText || "").slice(0, 30000);
+    const m = body.match(/(?:clip(?:ped)?\s+(?:the\s+)?coupon[^\n]{0,60}|save\s+(?:an\s+extra\s+)?(?:\$[\d.,]+|\d+(?:\.\d+)?%)[^\n]{0,40}coupon[^\n]{0,20})/i);
+    return m ? dwParseCouponText(m[0]) : null;
+  }
   function fromJsonLd() {
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
       try {
@@ -21,7 +50,9 @@
           if (!node || !/Product/i.test(node["@type"] || "")) continue;
           const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
           const offers = offerList.find(o => o && !/OutOfStock/i.test(o.availability || "") &&
-            !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null);
+            !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null) ||
+            offerList.find(o => o && !/UsedCondition/i.test(o.itemCondition || "") &&
+              (o.price ?? o.lowPrice) != null);
           const price = offers && (offers.price ?? offers.lowPrice);
           if (price != null) {
             return {
@@ -29,6 +60,7 @@
               price: dwParsePrice(price),
               image: Array.isArray(node.image) ? node.image[0] : (node.image && node.image.url) || node.image || null,
               currency: (offers && offers.priceCurrency) || "USD",
+              stock: dwStockFromAvailability(offers && offers.availability),
               source: "structured data"
             };
           }
@@ -37,7 +69,6 @@
     }
     return null;
   }
-
   const ADAPTERS = [
     { host: /(^|\.)amazon\./, title: "#productTitle",
       price: ["#corePrice_feature_div .a-offscreen", "#corePriceDisplay_desktop_feature_div .a-offscreen",
@@ -61,10 +92,27 @@
     { host: /(^|\.)wayfair\.com$/, title: "h1",
       price: ["[data-enzyme-id='PriceDisplay']", ".PriceDisplay"],
       image: "img[data-enzyme-id='ImageComponent']", coupon: null },
+    { host: /(^|\.)costco\.com$/, title: "h1",
+      price: ["[automation-id='productPriceOutput']", ".price .value", "[itemprop='price']", ".your-price .value"],
+      image: "#productImage, img[automation-id='productImage']", coupon: "[class*='coupon' i]" },
+    { host: /(^|\.)bjs\.com$/, title: "h1",
+      price: ["[data-testid='price']", ".price-value", "[itemprop='price']", ".product-price"],
+      image: "img[data-testid='product-image'], .product-image img", coupon: "[class*='coupon' i]" },
+    { host: /(^|\.)kohls\.com$/, title: "h1",
+      price: [".pdp-price .price-value", "[data-testid='pdp-price']", ".sale-price", "[itemprop='price']"],
+      image: ".pdp-image img, img[data-testid='pdp-image']", coupon: "[class*='coupon' i], [class*='promo' i]" },
+    { host: /(^|\.)homedepot\.com$/, title: "h1",
+      price: ["[data-testid='price-simple']", ".price-format__main-price", "[itemprop='price']"],
+      image: "img[data-testid='product-image'], #mainImage", coupon: "[class*='coupon' i]" },
+    { host: /(^|\.)lowes\.com$/, title: "h1",
+      price: ["[data-testid='price']", ".price-value", "[itemprop='price']", "[class*='Price' i]"],
+      image: "img[data-testid='product-image'], .product-image img", coupon: "[class*='coupon' i]" },
   ];
-
+  function adapterForHost() {
+    return ADAPTERS.find(x => x.host.test(location.hostname)) || null;
+  }
   function fromAdapter() {
-    const a = ADAPTERS.find(x => x.host.test(location.hostname));
+    const a = adapterForHost();
     if (!a) return null;
     let price = null;
     for (const sel of a.price) {
@@ -81,11 +129,11 @@
       price,
       image: img ? (img.currentSrc || img.src) : null,
       currency: "USD",
-      coupon: a.coupon ? !!document.querySelector(a.coupon) : false,
+      coupon: couponFromDom(a),
+      stock: stockFromDom(),
       source: "store adapter"
     };
   }
-
   function fromMeta() {
     const price = attr('meta[property="product:price:amount"]', "content") ||
                   attr('meta[property="og:price:amount"]', "content") ||
@@ -99,14 +147,16 @@
       source: "meta tags"
     };
   }
-
   function extract() {
-    // Visible store price first: structured data can be stale or a different variant.
     const found = fromAdapter() || fromJsonLd() || fromMeta();
     if (!found || !(found.price > 0)) return null;
-    return { ...found, url: location.href, host: location.hostname };
+    return {
+      ...found,
+      stock: found.stock || stockFromDom(),
+      coupon: found.coupon || couponFromDom(adapterForHost()),
+      url: location.href, host: location.hostname
+    };
   }
-
   function uniqueSelector(el) {
     if (!el || el.nodeType !== 1) return null;
     if (el.id) {
@@ -116,14 +166,10 @@
     const parts = [];
     let node = el;
     while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 8) {
-      if (node.id) {
-        parts.unshift("#" + CSS.escape(node.id));
-        break;
-      }
+      if (node.id) { parts.unshift("#" + CSS.escape(node.id)); break; }
       let part = node.tagName.toLowerCase();
       const classes = [...node.classList]
-        .filter(c => c && !/^(hover|active|focus|selected)$/i.test(c))
-        .slice(0, 3);
+        .filter(c => c && !/^(hover|active|focus|selected)$/i.test(c)).slice(0, 3);
       if (classes.length) part += "." + classes.map(c => CSS.escape(c)).join(".");
       const parent = node.parentElement;
       if (parent) {
@@ -137,7 +183,6 @@
     }
     return parts.join(" > ") || el.tagName.toLowerCase();
   }
-
   function showBanner(text, color) {
     const banner = document.createElement("div");
     banner.setAttribute("data-dw-banner", "1");
@@ -147,34 +192,25 @@
     document.body.appendChild(banner);
     return banner;
   }
-
-  // Manual price picker: highlight on hover, click to capture.
   let picking = false;
   function startPicker(sendResponse) {
     if (picking) return;
     picking = true;
     const banner = showBanner("Deal Wrider: click the price on the page (Esc to cancel)");
-    let last = null;
-    let lastOutline = "";
+    let last = null, lastOutline = "";
     const restoreOutline = () => {
       if (last) last.style.outline = lastOutline;
-      last = null;
-      lastOutline = "";
+      last = null; lastOutline = "";
     };
     const over = e => {
       if (!(e.target instanceof Element) || e.target === last) return;
       restoreOutline();
-      last = e.target;
-      lastOutline = last.style.outline;
+      last = e.target; lastOutline = last.style.outline;
       last.style.outline = "2px solid #ff3131";
     };
-    const out = e => {
-      if (last && e.target === last) restoreOutline();
-    };
+    const out = e => { if (last && e.target === last) restoreOutline(); };
     const cleanup = () => {
-      picking = false;
-      banner.remove();
-      restoreOutline();
+      picking = false; banner.remove(); restoreOutline();
       document.removeEventListener("mouseover", over, true);
       document.removeEventListener("mouseout", out, true);
       document.removeEventListener("click", click, true);
@@ -187,23 +223,25 @@
       const price = dwParsePrice(raw);
       if (!price) {
         banner.textContent = "Deal Wrider: no price found there — click the price itself (Esc to cancel)";
-        banner.style.borderColor = "#ff3131";
         return;
       }
       const selector = uniqueSelector(el);
+      const stock = stockFromDom();
+      const coupon = couponFromDom(adapterForHost());
       cleanup();
-      // Popup is closed during picking, so save the tracked item directly.
-      // Same id the popup uses, so manual + automatic tracking never duplicate.
       const id = dwIdFor(location.href);
       chrome.storage.local.get("dwItems").then(({ dwItems }) => {
         const items = dwItems || {};
         const currency = (items[id] && items[id].currency) || "USD";
+        const point = { t: Date.now(), price };
+        if (stock) point.stock = stock;
+        if (coupon) point.coupon = coupon;
         if (items[id]) {
           items[id].selector = selector;
           items[id].lastChecked = Date.now();
+          items[id].stock = stock; items[id].coupon = coupon;
           const hist = items[id].history || (items[id].history = []);
-          if (!hist.length || hist[hist.length - 1].price !== price)
-            hist.push({ t: Date.now(), price });
+          if (!hist.length || hist[hist.length - 1].price !== price) hist.push(point);
           items[id].history = dwCapHistory(hist);
           chrome.storage.local.set({ dwItems: items });
           const done = showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, currency), "#4ade80");
@@ -214,13 +252,14 @@
             image: null, currency: "USD", selector,
             targetPrice: Math.floor(price * 0.9 * 100) / 100,
             addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
-            history: [{ t: Date.now(), price }]
+            stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
+            history: [point]
           };
           chrome.storage.local.set({ dwItems: items });
           const done = showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
           setTimeout(() => done.remove(), 2500);
         }
-        sendResponse({ price });
+        sendResponse({ price, stock, coupon });
       });
     };
     const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
@@ -229,7 +268,6 @@
     document.addEventListener("click", click, true);
     document.addEventListener("keydown", key, true);
   }
-
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "dw-extract") { sendResponse(extract()); return false; }
     if (msg.type === "dw-pick") { startPicker(sendResponse); return true; }
@@ -237,7 +275,11 @@
       try {
         const el = document.querySelector(msg.selector);
         const price = el ? dwParsePrice(el.getAttribute("content") || el.textContent) : null;
-        sendResponse(price ? { price, url: location.href, host: location.hostname, source: "your picked price" } : null);
+        sendResponse(price ? {
+          price, url: location.href, host: location.hostname,
+          stock: stockFromDom(), coupon: couponFromDom(adapterForHost()),
+          source: "your picked price"
+        } : null);
       } catch { sendResponse(null); }
       return false;
     }
