@@ -51,8 +51,7 @@
           const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
           const offers = offerList.find(o => o && !/OutOfStock/i.test(o.availability || "") &&
             !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null) ||
-            offerList.find(o => o && !/UsedCondition/i.test(o.itemCondition || "") &&
-              (o.price ?? o.lowPrice) != null);
+            offerList.find(o => o && (o.price ?? o.lowPrice) != null);
           const price = offers && (offers.price ?? offers.lowPrice);
           if (price != null) {
             return {
@@ -230,36 +229,112 @@
       const coupon = couponFromDom(adapterForHost());
       cleanup();
       const id = dwIdFor(location.href);
-      chrome.storage.local.get("dwItems").then(({ dwItems }) => {
-        const items = dwItems || {};
-        const currency = (items[id] && items[id].currency) || "USD";
-        const point = { t: Date.now(), price };
-        if (stock) point.stock = stock;
-        if (coupon) point.coupon = coupon;
-        if (items[id]) {
-          items[id].selector = selector;
-          items[id].lastChecked = Date.now();
-          items[id].stock = stock; items[id].coupon = coupon;
-          const hist = items[id].history || (items[id].history = []);
-          if (!hist.length || hist[hist.length - 1].price !== price) hist.push(point);
-          items[id].history = dwCapHistory(hist);
-          chrome.storage.local.set({ dwItems: items });
-          const done = showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, currency), "#4ade80");
-          setTimeout(() => done.remove(), 2500);
-        } else {
-          items[id] = {
-            id, url: location.href, host: location.hostname, title: document.title,
-            image: null, currency: "USD", selector,
-            targetPrice: Math.floor(price * 0.9 * 100) / 100,
-            addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
-            stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
-            history: [point]
-          };
-          chrome.storage.local.set({ dwItems: items });
-          const done = showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
-          setTimeout(() => done.remove(), 2500);
-        }
+      // Storage is restricted to trusted extension pages, so the background
+      // service worker saves the pick.
+      chrome.runtime.sendMessage({
+        type: "dw-picked-price",
+        pick: { id, url: location.href, host: location.hostname, title: document.title,
+          selector, price, stock, coupon }
+      }).then(res => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
+        const done = res.existing
+          ? showBanner("Deal Wrider: already tracking, updated to " + dwMoney(price, res.currency || "USD"), "#4ade80")
+          : showBanner("Deal Wrider: tracking at " + dwMoney(price, "USD"), "#4ade80");
+        setTimeout(() => done.remove(), 2500);
         sendResponse({ price, stock, coupon });
+      }).catch(() => {
+        const fail = showBanner("Deal Wrider: could not save this pick — try again", "#f87171");
+        setTimeout(() => fail.remove(), 3000);
+        sendResponse(null);
+      });
+    };
+    const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
+    document.addEventListener("mouseover", over, true);
+    document.addEventListener("mouseout", out, true);
+    document.addEventListener("click", click, true);
+    document.addEventListener("keydown", key, true);
+  }
+
+  function elementObservation(el) {
+    const raw = (el.getAttribute && (el.getAttribute("content") || el.getAttribute("aria-label"))) ||
+      el.innerText || el.textContent || "";
+    const snapshot = dwNormalizeText(raw);
+    const disabled = !!(el.disabled || el.getAttribute("aria-disabled") === "true" ||
+      el.classList && el.classList.contains("disabled"));
+    let availability = dwAvailabilityFromText(snapshot);
+    if (!availability && /^(button|a)$/i.test(el.tagName))
+      availability = disabled ? "out" : "in";
+    return { text: snapshot, value: dwExtractNumber(snapshot),
+      price: dwParsePrice(snapshot), availability, disabled,
+      tag: el.tagName.toLowerCase() };
+  }
+  let pickingWatch = false;
+  function startWatchPicker(sendResponse, preset) {
+    if (pickingWatch || picking) return;
+    pickingWatch = true;
+    const banner = showBanner(preset && preset.pickPrompt
+      ? "Deal Wrider — " + (preset.name || "template") + ": " + preset.pickPrompt + " (Esc to cancel)"
+      : "Deal Wrider: click anything to watch it — a price, date, button, or text (Esc to cancel)");
+    let last = null, lastOutline = "";
+    const restore = () => { if (last) last.style.outline = lastOutline; last = null; lastOutline = ""; };
+    const over = e => {
+      if (!(e.target instanceof Element) || e.target === last) return;
+      restore(); last = e.target; lastOutline = last.style.outline;
+      last.style.outline = "2px solid #ff3131";
+    };
+    const out = e => { if (last && e.target === last) restore(); };
+    const cleanup = () => {
+      pickingWatch = false; banner.remove(); restore();
+      document.removeEventListener("mouseover", over, true);
+      document.removeEventListener("mouseout", out, true);
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("keydown", key, true);
+    };
+    const click = e => {
+      e.preventDefault(); e.stopPropagation();
+      const el = e.target;
+      const obs = elementObservation(el);
+      if (!obs.text) {
+        banner.textContent = "Deal Wrider: no readable text there — click the words, number, or button itself (Esc to cancel)";
+        return;
+      }
+      const selector = uniqueSelector(el);
+      const watchType = (preset && preset.watchType) || dwInferWatchType(obs.text);
+      cleanup();
+      if (preset && preset.repickId) {
+        chrome.runtime.sendMessage({
+          type: "dw-repick-watch",
+          pick: { repickId: preset.repickId, selector, obs }
+        }).then(res => {
+          if (!res || !res.ok) {
+            sendResponse({ ok: false, error: (res && res.error) || "watch no longer exists" });
+            return;
+          }
+          const done = showBanner("Deal Wrider: element re-picked — watch healthy again", "#4ade80");
+          setTimeout(() => done.remove(), 3000);
+          sendResponse({ ok: true, id: res.id, repicked: true });
+        }).catch(() => sendResponse({ ok: false, error: "could not save" }));
+        return;
+      }
+      const id = dwWatchId(location.href, selector, watchType);
+      chrome.runtime.sendMessage({
+        type: "dw-picked-watch",
+        pick: { id, url: location.href, host: location.hostname, title: document.title,
+          selector, watchType, obs,
+          preset: preset ? { id: preset.id || null, condition: preset.condition || null,
+            checkFreq: preset.checkFreq || null,
+            confirmChange: typeof preset.confirmChange === "boolean" ? preset.confirmChange : null } : null }
+      }).then(res => {
+        if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
+        const done = res.existing
+          ? showBanner("Deal Wrider: already watching that — snapshot updated", "#4ade80")
+          : showBanner("Deal Wrider: watching — " + (res.conditionText || ""), "#4ade80");
+        setTimeout(() => done.remove(), res.existing ? 2500 : 3000);
+        sendResponse({ ok: true, id, watchType });
+      }).catch(() => {
+        const fail = showBanner("Deal Wrider: could not save this watch — try again", "#f87171");
+        setTimeout(() => fail.remove(), 3000);
+        sendResponse(null);
       });
     };
     const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
@@ -271,15 +346,19 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "dw-extract") { sendResponse(extract()); return false; }
     if (msg.type === "dw-pick") { startPicker(sendResponse); return true; }
+    if (msg.type === "dw-pick-watch") { startWatchPicker(sendResponse, msg.preset || null); return true; }
     if (msg.type === "dw-extract-selector" && msg.selector) {
       try {
         const el = document.querySelector(msg.selector);
-        const price = el ? dwParsePrice(el.getAttribute("content") || el.textContent) : null;
-        sendResponse(price ? {
-          price, url: location.href, host: location.hostname,
+        if (!el) { sendResponse(null); return false; }
+        const obs = elementObservation(el);
+        sendResponse({
+          price: obs.price, text: obs.text, value: obs.value,
+          availability: obs.availability, disabled: obs.disabled, tag: obs.tag,
+          url: location.href, host: location.hostname,
           stock: stockFromDom(), coupon: couponFromDom(adapterForHost()),
-          source: "your picked price"
-        } : null);
+          source: "your picked element"
+        });
       } catch { sendResponse(null); }
       return false;
     }

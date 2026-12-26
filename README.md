@@ -1,10 +1,14 @@
-# Deal Wrider — price tracker
+# Deal Wrider — price & page watcher
+
+**Watch any price, restock, or opening — on any page.**
 
 Track prices at any store, build your own price history, and get alerted
-on drops and restocks. Inspired by Keepa, built the other way around: no
-giant database, no account, no server, no email — history starts the day
-you track and gets smarter every day. Part of the Wrider family
-(Night Wrider, Phone Wrider, QR Wrider).
+on drops and restocks — or click *anything* on any page (a lottery date,
+a sold-out button, a fare, an appointment slot) and watch it for changes.
+Inspired by Keepa, built the other way around: no giant database, no
+account, no server, no paywall, no caps. History starts the day you
+track and gets smarter every day. Part of the Wrider family
+(Night Wrider, Phone Wrider, QR Wrider) — [wrider.dev](https://wrider.dev).
 
 ## Install
 
@@ -34,12 +38,45 @@ Icons are committed in `icons/`, so a GitHub source download works:
   glance; set units in pack to see price per unit.
 - **Multi-store groups.** Same group name = same product across stores;
   the dashboard highlights the cheapest.
+- **Watch anything.** Click any element to watch it: price, stock, text
+  change, number, or availability/date-opening. Conditions: below/above
+  a value, any change, contains / no-longer-contains text, becomes
+  available. Anti-noise normalization ignores timestamps and rotating
+  clutter; optional double-check requires a change to persist across two
+  checks before alerting. Several watches can share one page.
+- **Alert feed.** Every alert lands in the dashboard feed with
+  before → after, plus Chrome notifications and a badge count.
+- **Optional email via your own AWS SES.** Bring your own SES
+  credentials (stored only on this device, never synced or exported);
+  Deal Wrider signs and sends directly to AWS. No middleman, no
+  subscription. Use an IAM user limited to `ses:SendEmail`.
 - **Alerts** by Chrome notification: target hit, big drop, new tracked
-  low, back in stock. Badge counts items at/below target.
+  low, back in stock, watch conditions. Turbo watches check every
+  15 minutes while Chrome is open.
+- **Smarter checks (0.6).** Element watches re-read fetched HTML
+  before opening a tab. Every watch shows diagnostics (duration,
+  method, next check, failure streak) and health — selector-broken,
+  failing, or stale watches are flagged, with one-click re-pick to
+  repair a broken selector. Anti-noise v2: per-watch ignore patterns
+  (text or /regex/), numeric tolerance %, minimum-change threshold.
+- **Delivery your way.** Instant alerts, hourly digest, or daily
+  digest; quiet hours hold alerts until morning. Pause any watch,
+  bulk pause/resume/delete/export in the dashboard, or flip vacation
+  mode to pause all scheduled checks.
+- **Templates (0.7).** One-click guided setups — Amazon price +
+  stock, Broadway lottery, Met Opera rush, ticket on-sale, flight
+  fare, restock, appointment slot — with condition and frequency
+  prefilled. Save any watch as your own template; export/import
+  template files to share via wrider.dev.
+- **Dashboard stats + shortcuts.** Active/paused counts, alerts this
+  week, best drop at a glance. Keyboard: `/` search, `c` check all,
+  `v` vacation, `Esc` clear, `?` help.
 
 ## Honest limits
 
 - No price backfill; no checks while Chrome is closed (no server).
+- Element watches need the page structure to stay put; if a site
+  redesigns, re-pick the element. Bot checks are reported, never guessed.
 - Some stores' bot defenses may block checks; the item shows the error.
 - Stock/coupon detection is heuristic; unknown stays unknown.
 - Track the exact variant you want; the URL defines the item.

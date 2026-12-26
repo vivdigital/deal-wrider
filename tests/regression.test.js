@@ -26,6 +26,9 @@ describe("manual check now", () => {
   it("forces an immediate check instead of skipping items that are not due", () => {
     const bg = read("background.js");
     assert.match(bg, /checkAll\(msg\.id, true\)/);
-    assert.match(bg, /if \(!force && !onlyId && !dwIsDue\(item, settings\)\) continue;/);
+    // 0.6.0 renamed the flag to `manual`; a manual "Check all now" still bypasses the due filter.
+    assert.match(bg, /function checkAll\(onlyId, manual\)/);
+    assert.match(bg, /if \(!onlyId && !manual && !dwIsDue\(item, settings\)\) continue;/);
+    assert.doesNotMatch(bg, /if \(!onlyId && !dwIsDue\(item, settings\)\) continue;/);
   });
 });
