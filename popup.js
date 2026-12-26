@@ -14,6 +14,7 @@ async function init() {
   $("open-dashboard").onclick = openDash;
   $("open-dashboard-2").onclick = openDash;
   bindTabs(); bindSettings(); renderTracked();
+  await loadSes();
   await detect();
 }
 async function detect() {
@@ -112,6 +113,8 @@ function renderTracked() {
     t.onclick = () => chrome.tabs.create({ url: item.url });
     const sub = document.createElement("div"); sub.className = "sub";
     const bits = [item.host];
+    if (item.watchType && item.watchType !== "price")
+      bits.push(item.watchType + " watch · " + dwConditionText(item));
     if (item.group) bits.push(item.group);
     if (item.targetPrice) bits.push("target " + dwMoney(item.targetPrice, item.currency));
     const extra = metaLine(item, item.currency);
@@ -123,7 +126,10 @@ function renderTracked() {
     const now = document.createElement("div");
     const price = document.createElement("span");
     price.className = "now";
-    price.textContent = dwMoney(stats && stats.current, item.currency);
+    price.textContent = item.watchType && item.watchType !== "price"
+      ? (item.value != null ? String(item.value)
+        : (item.snapshot || "").slice(0, 24) || "watching")
+      : dwMoney(stats && stats.current, item.currency);
     now.appendChild(price);
     if (delta) {
       now.appendChild(document.createTextNode(" "));
@@ -207,6 +213,12 @@ function bindTabs() {
     chrome.tabs.sendMessage(tab.id, { type: "dw-pick" }).catch(() => {});
     window.close();
   };
+  const pickWatch = async () => {
+    chrome.tabs.sendMessage(tab.id, { type: "dw-pick-watch" }).catch(() => {});
+    window.close();
+  };
+  $("pick-watch").onclick = pickWatch;
+  $("pick-watch-2").onclick = pickWatch;
 }
 function setImportStatus(text, isError) {
   const el = $("import-status");
@@ -273,6 +285,39 @@ function bindSettings() {
     } catch {
       setImportStatus("Could not import that file. Use a Deal Wrider JSON export.", true);
     }
+  };
+}
+async function loadSes() {
+  const ses = await dwLoadSes();
+  $("ses-enabled").checked = ses.enabled;
+  $("ses-region").value = ses.region || "";
+  $("ses-from").value = ses.from || "";
+  $("ses-to").value = ses.to || "";
+  $("ses-key").value = ses.accessKeyId || "";
+  $("ses-secret").value = ses.secretAccessKey || "";
+  const save = async () => {
+    await dwSaveSes({
+      enabled: $("ses-enabled").checked,
+      region: $("ses-region").value.trim() || "us-east-1",
+      from: $("ses-from").value.trim(),
+      to: $("ses-to").value.trim(),
+      accessKeyId: $("ses-key").value.trim(),
+      secretAccessKey: $("ses-secret").value.trim()
+    });
+  };
+  for (const id of ["ses-enabled","ses-region","ses-from","ses-to","ses-key","ses-secret"])
+    $(id).onchange = save;
+  $("ses-test").onclick = async e => {
+    await save();
+    e.target.disabled = true;
+    const status = $("ses-status");
+    status.hidden = false; status.textContent = "Sending…"; status.style.color = "";
+    const res = await chrome.runtime.sendMessage({ type: "dw-ses-test" })
+      .catch(err => ({ ok: false, error: String(err && err.message || err) }));
+    status.textContent = res && res.ok ? "Test email sent — check your inbox."
+      : "Failed: " + ((res && res.error) || "unknown error");
+    status.style.color = res && res.ok ? "#4ade80" : "#f87171";
+    e.target.disabled = false;
   };
 }
 init();

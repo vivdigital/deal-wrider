@@ -7,7 +7,9 @@
 </head>
 <body>
   <header>
-    <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <!-- Animated KITT scanner: placeholder matching the Wrider family look.
+         Forge is creating a shared scanner item; swap this markup/CSS for it. -->
+    <div class="scanner" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div>
       <h1>Deal Wrider</h1>
       <p id="summary">—</p>
@@ -27,12 +29,22 @@
         <option value="out">Out of stock</option>
         <option value="coupon">Has coupon</option>
         <option value="target">At/below target</option>
+        <option value="type-price">Prices</option>
+        <option value="type-stock">Stock</option>
+        <option value="type-text">Text changes</option>
+        <option value="type-number">Numbers</option>
+        <option value="type-availability">Openings / availability</option>
       </select>
       <button id="check-all">Check all now</button>
     </div>
   </header>
+  <section id="alert-feed" hidden>
+    <h2 class="group-name">Alert feed <button id="alerts-read">Mark all read</button></h2>
+    <ul id="alert-list"></ul>
+  </section>
   <main id="board"></main>
-  <p id="empty" class="hint" hidden>Nothing tracked yet. Open a product page and hit Track in the popup.</p>
+  <p id="empty" class="hint" hidden>Nothing tracked yet. Open a product page and hit Track in the popup — or watch anything: a lottery date, a restock, a fare, an on-sale.</p>
+  <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Watch any price, restock, or opening — on any page.</p>
   <script src="shared.js"></script>
   <script src="dashboard.js"></script>
 </body>

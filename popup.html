@@ -7,10 +7,13 @@
 </head>
 <body>
   <header>
-    <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+    <!-- Animated KITT scanner: placeholder matching the Wrider family look.
+         Forge is creating a shared scanner item; swap this markup/CSS for it. -->
+    <div class="scanner" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div>
       <h1>Deal Wrider</h1>
       <p id="site-name">—</p>
+      <p class="hint" id="tagline">Watch any price, restock, or opening — on any page.</p>
     </div>
     <button id="open-dashboard" title="Open dashboard">Dashboard</button>
   </header>
@@ -35,6 +38,7 @@
       </label>
       <label class="field">Check frequency
         <select id="check-freq">
+          <option value="turbo">Turbo · every 15 min</option>
           <option value="hot">Hot · hourly</option>
           <option value="normal">Normal · global</option>
           <option value="sleepy">Sleepy · daily</option>
@@ -51,19 +55,26 @@
         <button id="track" class="primary">Track this product</button>
         <button id="untrack" hidden>Stop tracking</button>
       </div>
+      <div class="row buttons">
+        <button id="pick-watch-2">Watch anything else on this page</button>
+      </div>
       <canvas id="chart" width="288" height="80" hidden></canvas>
       <p class="hint" id="p-stats"></p>
     </div>
     <div id="not-found">
       <p>No product price found on this page automatically.</p>
-      <div class="row buttons"><button id="pick" class="primary">Click the price myself</button></div>
-      <p class="hint">Works on almost any store — you point at the price, Deal Wrider remembers it.</p>
+      <div class="row buttons">
+        <button id="pick" class="primary">Click the price myself</button>
+        <button id="pick-watch">Watch anything</button>
+      </div>
+      <p class="hint">Point at a price, a date, a button, or any text — Deal Wrider watches it and alerts you when it changes, drops, or becomes available.</p>
+      <p class="hint examples">Try: a Broadway lottery date · a sold-out item · a flight fare · tickets going on sale · an appointment slot.</p>
     </div>
   </div>
   <div class="tab-page" id="tab-tracked" hidden>
     <input type="search" id="search" placeholder="Search tracked products…">
     <ul id="item-list"></ul>
-    <p id="item-list-empty" class="hint">Nothing tracked yet. Open a product page and hit Track.</p>
+    <p id="item-list-empty" class="hint">Nothing tracked yet. Open a product page and hit Track — or watch anything: a lottery date, a restock, a fare, an on-sale.</p>
     <div class="row buttons">
       <button id="check-now">Check all prices now</button>
       <button id="open-dashboard-2">Open dashboard</button>
@@ -78,13 +89,26 @@
         <span><input type="number" id="drop-percent" min="1" max="90" step="1"> %</span>
       </label>
       <label><input type="checkbox" id="notifications"> Price-drop + back-in-stock notifications</label>
-      <p class="hint">Hot items check hourly, sleepy items daily, normal items use the setting above. Checks run while Chrome is open. History starts the day you track.</p>
+      <p class="hint">Turbo checks every 15 minutes, hot hourly, sleepy daily, normal uses the setting above. Checks run while Chrome is open. History starts the day you track. No account, no paywall, no caps.</p>
+      <fieldset class="ses">
+        <legend>Email alerts via your AWS SES (optional)</legend>
+        <label><input type="checkbox" id="ses-enabled"> Send email alerts</label>
+        <label class="field">Region <input type="text" id="ses-region" placeholder="us-east-1"></label>
+        <label class="field">From <input type="email" id="ses-from" placeholder="alerts@yourdomain.com"></label>
+        <label class="field">To <input type="email" id="ses-to" placeholder="you@example.com"></label>
+        <label class="field">Access key ID <input type="text" id="ses-key" autocomplete="off"></label>
+        <label class="field">Secret access key <input type="password" id="ses-secret" autocomplete="off"></label>
+        <div class="row buttons"><button id="ses-test">Send test email</button></div>
+        <p class="hint" id="ses-status" hidden></p>
+        <p class="hint">Credentials stay on this device (never synced or exported) and go only to AWS. Use an IAM user limited to ses:SendEmail.</p>
+      </fieldset>
       <div class="row buttons">
         <button id="export">Export</button>
         <button id="import">Import</button>
         <input type="file" id="import-file" accept="application/json" hidden>
       </div>
       <p class="hint" id="import-status" hidden></p>
+      <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a></p>
     </section>
   </div>
   <script src="shared.js"></script>

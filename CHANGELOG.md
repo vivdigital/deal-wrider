@@ -3,6 +3,51 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-25
+
+Universal watcher release. Tagline: "Watch any price, restock, or
+opening — on any page." Competitor analysis in COMPETITORS.md.
+
+### Added
+
+- Watch anything: click any element on any page to watch it. Watch
+  types: price, stock, text change, number, availability/date-opening
+  (inferred from the clicked element, editable in the dashboard).
+  Several watches can share one page.
+- Alert conditions: below/above a value, any change, contains /
+  no-longer-contains text, becomes available (sold-out → buyable,
+  disabled button → enabled).
+- Anti-noise normalization (relative timestamps, session tokens, view
+  counters stripped) and optional double-check confirmation: a change
+  must persist across two checks before it alerts.
+- Alert feed in the dashboard: every alert with before → after,
+  mark-all-read, badge counts unseen alerts plus target hits.
+- Turbo check frequency: every 15 minutes (alarm tick is now 15 min;
+  per-watch frequency still decides who is due). No watch/check caps.
+- Optional email alerts via the user's own AWS SES: settings UI,
+  SigV4-signed SES v2 SendEmail direct from the browser, test-email
+  button. Credentials stored in local storage only — never synced,
+  never exported. Off by default.
+- Onboarding examples (lottery date, restock, fare, on-sale,
+  appointment slot) and a "More Wrider tools" link to wrider.dev.
+- Dashboard filter by watch type; watch cards show snapshot, condition
+  controls, double-check toggle, and a before/after change log;
+  numeric watches chart their value history.
+
+### Changed
+
+- Name/description: "Deal Wrider — Price & Page Watcher".
+- Price alerts and back-in-stock now also write to the alert feed
+  (and email, if SES is configured), even when notifications are off.
+- Import/export round-trips watch fields, sanitized on import; SES
+  credentials are deliberately excluded from export.
+
+### Notes
+
+- 0.4.0 tracked items migrate in place (they are price watches).
+- Checks still run only while Chrome is open; element watches check
+  via a live inactive tab so the picked element is read from the DOM.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added
@@ -31,8 +76,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 ### Changed
 
-- Popup and dashboard headers use the shared Phone Wrider KITT scanner
-  badge (`.wrider-scanner`) already on main.
+- Popup header keeps the animated KITT scanner as a placeholder matching
+  the Wrider family look, ready to swap for Forge's shared scanner item.
 - Import/export round-trips the new fields (stock, coupon, frequency,
   group, units), sanitized on import.
 

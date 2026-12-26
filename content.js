@@ -51,8 +51,7 @@
           const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
           const offers = offerList.find(o => o && !/OutOfStock/i.test(o.availability || "") &&
             !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null) ||
-            offerList.find(o => o && !/UsedCondition/i.test(o.itemCondition || "") &&
-              (o.price ?? o.lowPrice) != null);
+            offerList.find(o => o && (o.price ?? o.lowPrice) != null);
           const price = offers && (offers.price ?? offers.lowPrice);
           if (price != null) {
             return {
@@ -268,18 +267,110 @@
     document.addEventListener("click", click, true);
     document.addEventListener("keydown", key, true);
   }
+
+  function elementObservation(el) {
+    const raw = (el.getAttribute && (el.getAttribute("content") || el.getAttribute("aria-label"))) ||
+      el.innerText || el.textContent || "";
+    const snapshot = dwNormalizeText(raw);
+    const disabled = !!(el.disabled || el.getAttribute("aria-disabled") === "true" ||
+      el.classList && el.classList.contains("disabled"));
+    let availability = dwAvailabilityFromText(snapshot);
+    if (!availability && /^(button|a)$/i.test(el.tagName))
+      availability = disabled ? "out" : "in";
+    return { text: snapshot, value: dwExtractNumber(snapshot),
+      price: dwParsePrice(snapshot), availability, disabled,
+      tag: el.tagName.toLowerCase() };
+  }
+  let pickingWatch = false;
+  function startWatchPicker(sendResponse) {
+    if (pickingWatch || picking) return;
+    pickingWatch = true;
+    const banner = showBanner("Deal Wrider: click anything to watch it — a price, date, button, or text (Esc to cancel)");
+    let last = null, lastOutline = "";
+    const restore = () => { if (last) last.style.outline = lastOutline; last = null; lastOutline = ""; };
+    const over = e => {
+      if (!(e.target instanceof Element) || e.target === last) return;
+      restore(); last = e.target; lastOutline = last.style.outline;
+      last.style.outline = "2px solid #ff3131";
+    };
+    const out = e => { if (last && e.target === last) restore(); };
+    const cleanup = () => {
+      pickingWatch = false; banner.remove(); restore();
+      document.removeEventListener("mouseover", over, true);
+      document.removeEventListener("mouseout", out, true);
+      document.removeEventListener("click", click, true);
+      document.removeEventListener("keydown", key, true);
+    };
+    const click = e => {
+      e.preventDefault(); e.stopPropagation();
+      const el = e.target;
+      const obs = elementObservation(el);
+      if (!obs.text) {
+        banner.textContent = "Deal Wrider: no readable text there — click the words, number, or button itself (Esc to cancel)";
+        return;
+      }
+      const selector = uniqueSelector(el);
+      const watchType = dwInferWatchType(obs.text);
+      cleanup();
+      const id = dwWatchId(location.href, selector, watchType);
+      chrome.storage.local.get("dwItems").then(({ dwItems }) => {
+        const items = dwItems || {};
+        const now = Date.now();
+        const point = { t: now, text: obs.text.slice(0, 500) };
+        if (obs.value != null) point.value = obs.value;
+        if (watchType === "price" && obs.price) point.price = obs.price;
+        if (obs.availability) point.stock = obs.availability;
+        if (items[id]) {
+          items[id].snapshot = obs.text; items[id].value = obs.value;
+          items[id].lastChecked = now; items[id].lastError = null;
+          const done = showBanner("Deal Wrider: already watching that — snapshot updated", "#4ade80");
+          setTimeout(() => done.remove(), 2500);
+        } else {
+          items[id] = {
+            id, url: location.href, host: location.hostname,
+            title: (document.title + " — " + obs.text.slice(0, 60)).slice(0, 300),
+            image: null, currency: "USD", selector,
+            targetPrice: watchType === "price" && obs.price
+              ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
+            addedAt: now, lastChecked: now, lastError: null,
+            stock: obs.availability, coupon: null, checkFreq: "normal",
+            unitCount: null, unitLabel: null, group: null,
+            watchType,
+            condition: dwSanitizeCondition(null, watchType),
+            snapshot: obs.text, value: obs.value,
+            confirmChange: watchType === "text",
+            pendingSnapshot: null, elementTag: obs.tag,
+            history: [point]
+          };
+          const done = showBanner("Deal Wrider: watching — " + dwConditionText(items[id]), "#4ade80");
+          setTimeout(() => done.remove(), 3000);
+        }
+        chrome.storage.local.set({ dwItems: items });
+        sendResponse({ ok: true, id, watchType });
+      });
+    };
+    const key = e => { if (e.key === "Escape") { cleanup(); sendResponse(null); } };
+    document.addEventListener("mouseover", over, true);
+    document.addEventListener("mouseout", out, true);
+    document.addEventListener("click", click, true);
+    document.addEventListener("keydown", key, true);
+  }
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "dw-extract") { sendResponse(extract()); return false; }
     if (msg.type === "dw-pick") { startPicker(sendResponse); return true; }
+    if (msg.type === "dw-pick-watch") { startWatchPicker(sendResponse); return true; }
     if (msg.type === "dw-extract-selector" && msg.selector) {
       try {
         const el = document.querySelector(msg.selector);
-        const price = el ? dwParsePrice(el.getAttribute("content") || el.textContent) : null;
-        sendResponse(price ? {
-          price, url: location.href, host: location.hostname,
+        if (!el) { sendResponse(null); return false; }
+        const obs = elementObservation(el);
+        sendResponse({
+          price: obs.price, text: obs.text, value: obs.value,
+          availability: obs.availability, disabled: obs.disabled, tag: obs.tag,
+          url: location.href, host: location.hostname,
           stock: stockFromDom(), coupon: couponFromDom(adapterForHost()),
-          source: "your picked price"
-        } : null);
+          source: "your picked element"
+        });
       } catch { sendResponse(null); }
       return false;
     }
