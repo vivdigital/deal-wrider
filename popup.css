@@ -2,6 +2,11 @@
 body { width: 320px; margin: 0; padding: 14px 16px 16px; background: #1c1c2e; color: #e8e8f0; font: 13px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
 header { display: flex; align-items: center; gap: 10px; }
 header h1 { font-size: 15px; margin: 0; }
+/* Wrider family wordmark (Clip Wrider style): white product name + Wrider Scanner red "Wrider", bold sans-serif */
+header h1.brand { font-family: system-ui, sans-serif; font-size: 19px; font-weight: 700; letter-spacing: .3px; color: #f5f5f5; }
+header h1.brand span { color: #ff3131; }
+/* Phone Wrider muted crimson for primary / active buttons, crisp white text */
+
 header p { margin: 0; color: #9a9ab0; font-size: 12px; word-break: break-all; }
 #open-dashboard { margin-left: auto; background: #2a2a44; color: #e8e8f0; border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 12px; }
 #open-dashboard:hover { background: #35355a; }
@@ -14,7 +19,8 @@ section { margin-top: 14px; }
 .hint { color: #9a9ab0; font-size: 12px; margin: 6px 0 0; }
 .tabs { display: flex; gap: 4px; margin-top: 12px; background: #14142a; border-radius: 10px; padding: 3px; }
 .tabs button { flex: 1; border: 0; background: transparent; color: #b8b8cc; padding: 6px 4px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; }
-.tabs button.active { background: #2a2a44; color: #fff; font-weight: 600; }
+.tabs button.active { background: #9e1b22; color: #f5f5f5; font-weight: 600; box-shadow: inset 0 0 0 1px #c2353b; }
+.tabs button.active:hover { background: #b8252d; }
 .tabs .badge { color: #ff3131; font-weight: 600; }
 .tab-page { min-height: 240px; }
 /* Signature Wrider Wrider scanner badge (shared with Phone Wrider) */
@@ -45,7 +51,9 @@ section { margin-top: 14px; }
 .field input[type="number"] { width: 72px; background: #14142a; color: #e8e8f0; border: 1px solid #35355a; border-radius: 8px; padding: 6px 8px; font: inherit; }
 .field input[type="text"], .field select { background: #14142a; color: #e8e8f0; border: 1px solid #35355a; border-radius: 8px; padding: 6px 8px; font: inherit; max-width: 160px; }
 .field .unit-label { width: 64px; }
-.buttons .primary { background: #ff3131; color: #fff; font-weight: 600; }
+.buttons .primary { background: #9e1b22; border: 1px solid #c2353b; color: #f5f5f5; font-weight: 600; }
+.buttons .primary:hover { background: #b8252d; border-color: #c2353b; }
+.buttons .primary:active { background: #87161c; border-color: #c2353b; }
 #chart { width: 100%; margin-top: 10px; background: #14142a; border-radius: 8px; }
 #search { width: 100%; margin: 12px 0 4px; background: #14142a; color: #e8e8f0; border: 1px solid #35355a; border-radius: 8px; padding: 8px 10px; font: inherit; }
 #item-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow-y: auto; }
@@ -74,7 +82,9 @@ a { color: #ff6b6b; }
 .template-row .sub { color:#9a9ab0; font-size:12px; margin:2px 0 6px; }
 .template-row button { background:#2a2a44; color:#e8e8f0; border:0; border-radius:8px;
   padding:6px 10px; cursor:pointer; font:inherit; font-size:12px; margin-right:6px; }
-.template-row button.primary { background:#ff3131; color:#fff; font-weight:600; }
+.template-row button.primary { background:#9e1b22; border:1px solid #c2353b; color:#f5f5f5; font-weight:600; }
+.template-row button.primary:hover { background:#b8252d; border-color:#c2353b; }
+.template-row button.primary:active { background:#87161c; border-color:#c2353b; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
   outline:2px solid #ff3131; outline-offset:2px; }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; }
