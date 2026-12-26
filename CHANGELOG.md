@@ -31,8 +31,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 ### Changed
 
-- Popup header keeps the animated KITT scanner as a placeholder matching
-  the Wrider family look, ready to swap for Forge's shared scanner item.
+- Popup and dashboard headers use the shared Phone Wrider KITT scanner
+  badge (`.wrider-scanner`) already on main.
 - Import/export round-trips the new fields (stock, coupon, frequency,
   group, units), sanitized on import.
 

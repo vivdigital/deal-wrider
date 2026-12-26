@@ -51,7 +51,8 @@
           const offerList = Array.isArray(node.offers) ? node.offers : [node.offers];
           const offers = offerList.find(o => o && !/OutOfStock/i.test(o.availability || "") &&
             !/UsedCondition/i.test(o.itemCondition || "") && (o.price ?? o.lowPrice) != null) ||
-            offerList.find(o => o && (o.price ?? o.lowPrice) != null);
+            offerList.find(o => o && !/UsedCondition/i.test(o.itemCondition || "") &&
+              (o.price ?? o.lowPrice) != null);
           const price = offers && (offers.price ?? offers.lowPrice);
           if (price != null) {
             return {

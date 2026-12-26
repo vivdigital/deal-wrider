@@ -144,8 +144,12 @@ function dwGroupItems(items) {
     byName.get(name).push(item);
   }
   const groups = [...byName.entries()].map(([name, members]) => {
+    // Prefer the cheapest in-stock member. An out-of-stock price is not a
+    // buyable deal, so it only wins when every member is out of stock.
+    const buyable = members.filter(m => m.stock !== "out");
+    const pool = buyable.length ? buyable : members;
     let cheapestId = null, cheapest = Infinity;
-    for (const m of members) {
+    for (const m of pool) {
       const s = dwStats(m);
       if (s && s.current < cheapest) { cheapest = s.current; cheapestId = m.id; }
     }

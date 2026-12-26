@@ -97,7 +97,7 @@ async function checkItem(item) {
   const viaTab = await checkViaTab(item);
   return viaTab.ok ? viaTab : first;
 }
-function checkAll(onlyId) {
+function checkAll(onlyId, force) {
   if (checking) return checking;
   checking = (async () => {
     const items = await dwLoadItems();
@@ -105,7 +105,9 @@ function checkAll(onlyId) {
     const touched = {};
     for (const item of Object.values(items)) {
       if (onlyId && item.id !== onlyId) continue;
-      if (!onlyId && !dwIsDue(item, settings)) continue;
+      // Scheduled ticks honor per-item frequency. "Check now" (all or one)
+      // always checks immediately, matching the previous behavior.
+      if (!force && !onlyId && !dwIsDue(item, settings)) continue;
       await new Promise(r => setTimeout(r, 800 + Math.random() * 1500));
       const prevStock = item.stock || null;
       const result = await checkItem(item);
@@ -187,7 +189,7 @@ async function updateBadge(items) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "dw-check-now") {
-    checkAll(msg.id).then(() => sendResponse({ ok: true }));
+    checkAll(msg.id, true).then(() => sendResponse({ ok: true }));
     return true;
   }
   return false;
