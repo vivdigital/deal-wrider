@@ -1,4 +1,4 @@
-# Competitor research — Deal Wrider 0.5.0 (2026-12-25)
+# Competitor research — Deal Wrider (0.5.0, updated 0.7.0)
 
 Sources: vendor/review pages found via web search Dec 25, 2026 (Distill,
 Visualping, Keepa, CamelCamelCamel, Honey/Capital One Shopping,
@@ -50,3 +50,23 @@ before quoting publicly.
 - Macros/login replay, PDF/feed monitoring, AI summaries (scope + CWS
   single-purpose discipline).
 - Coupon auto-testing at checkout (Honey's trust crater).
+
+## 0.6.0 / 0.7.0 update (2026-12-26)
+
+Smarter checks + templates close the remaining feature gaps rivals
+charge for:
+
+- **Digest + quiet hours** (Distill/Visualping gate alert volume and
+  scheduling behind paid tiers): instant / hourly / daily digest and
+  quiet hours are free, for notifications and own-SES email alike.
+- **Ignore rules** (changedetection.io's headline power feature):
+  per-watch ignore patterns (text or regex), numeric tolerance, and
+  magnitude thresholds — no server, no Docker.
+- **Watch health + re-pick** (Page Monitor's selector-breakage
+  complaint): failure streaks, stale/broken flags, diagnostics, and
+  one-click selector repair instead of silent dead watches.
+- **Templates + onboarding** (Visualping's ~1-minute setup): guided
+  lottery/rush/restock/fare/on-sale/appointment templates, shareable
+  template files for a wrider.dev gallery, 3-step first-run flow.
+- **Bulk + vacation mode**: pause everything without deleting —
+  rivals make you disable monitors one by one or pay for schedules.

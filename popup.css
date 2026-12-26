@@ -58,3 +58,17 @@ fieldset.ses { border: 1px solid #35355a; border-radius: 10px; margin: 12px 0; p
 fieldset.ses legend { color: #cfcfe0; font-size: 12px; padding: 0 4px; }
 fieldset.ses .field input { max-width: 170px; width: 170px; }
 a { color: #ff6b6b; }
+
+#onboarding { background:#23233a; border:1px solid #ff3131; border-radius:12px; padding:12px 14px; margin-top:12px; }
+#onboarding h2 { font-size:14px; margin:0 0 6px; }
+#onboarding ol { margin:6px 0; padding-left:18px; }
+.template-row { border-top:1px solid #2a2a44; padding:10px 0; }
+.template-row .t { font-weight:600; }
+.template-row .sub { color:#9a9ab0; font-size:12px; margin:2px 0 6px; }
+.template-row button { background:#2a2a44; color:#e8e8f0; border:0; border-radius:8px;
+  padding:6px 10px; cursor:pointer; font:inherit; font-size:12px; margin-right:6px; }
+.template-row button.primary { background:#ff3131; color:#fff; font-weight:600; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline:2px solid #ff3131; outline-offset:2px; }
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; }
+  .scanner span { animation:none; } }

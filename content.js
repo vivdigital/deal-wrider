@@ -252,6 +252,9 @@
             targetPrice: Math.floor(price * 0.9 * 100) / 100,
             addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
             stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
+            paused: false, ignorePatterns: [], tolerancePercent: null,
+            minChangePercent: null, failStreak: 0, lastCheckMs: null,
+            lastMethod: null, lastSuccessAt: Date.now(), templateId: null,
             history: [point]
           };
           chrome.storage.local.set({ dwItems: items });
@@ -282,10 +285,12 @@
       tag: el.tagName.toLowerCase() };
   }
   let pickingWatch = false;
-  function startWatchPicker(sendResponse) {
+  function startWatchPicker(sendResponse, preset) {
     if (pickingWatch || picking) return;
     pickingWatch = true;
-    const banner = showBanner("Deal Wrider: click anything to watch it — a price, date, button, or text (Esc to cancel)");
+    const banner = showBanner(preset && preset.pickPrompt
+      ? "Deal Wrider — " + (preset.name || "template") + ": " + preset.pickPrompt + " (Esc to cancel)"
+      : "Deal Wrider: click anything to watch it — a price, date, button, or text (Esc to cancel)");
     let last = null, lastOutline = "";
     const restore = () => { if (last) last.style.outline = lastOutline; last = null; lastOutline = ""; };
     const over = e => {
@@ -310,8 +315,31 @@
         return;
       }
       const selector = uniqueSelector(el);
-      const watchType = dwInferWatchType(obs.text);
+      const watchType = (preset && preset.watchType) || dwInferWatchType(obs.text);
       cleanup();
+      if (preset && preset.repickId) {
+        chrome.storage.local.get("dwItems").then(({ dwItems }) => {
+          const items = dwItems || {};
+          const item = items[preset.repickId];
+          if (!item) { sendResponse({ ok: false, error: "watch no longer exists" }); return; }
+          const now = Date.now();
+          item.selector = selector;
+          item.snapshot = obs.text; item.value = obs.value;
+          item.elementTag = obs.tag;
+          item.lastChecked = now; item.lastSuccessAt = now;
+          item.lastError = null; item.failStreak = 0; item.pendingSnapshot = null;
+          if (obs.availability) item.stock = obs.availability;
+          const point = { t: now, text: obs.text.slice(0, 500) };
+          if (obs.value != null) point.value = obs.value;
+          if (item.watchType === "price" && obs.price) point.price = obs.price;
+          item.history = dwCapHistory([...(item.history || []), point]);
+          chrome.storage.local.set({ dwItems: items });
+          const done = showBanner("Deal Wrider: element re-picked — watch healthy again", "#4ade80");
+          setTimeout(() => done.remove(), 3000);
+          sendResponse({ ok: true, id: item.id, repicked: true });
+        });
+        return;
+      }
       const id = dwWatchId(location.href, selector, watchType);
       chrome.storage.local.get("dwItems").then(({ dwItems }) => {
         const items = dwItems || {};
@@ -323,6 +351,7 @@
         if (items[id]) {
           items[id].snapshot = obs.text; items[id].value = obs.value;
           items[id].lastChecked = now; items[id].lastError = null;
+          items[id].failStreak = 0; items[id].lastSuccessAt = now;
           const done = showBanner("Deal Wrider: already watching that — snapshot updated", "#4ade80");
           setTimeout(() => done.remove(), 2500);
         } else {
@@ -333,12 +362,17 @@
             targetPrice: watchType === "price" && obs.price
               ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
             addedAt: now, lastChecked: now, lastError: null,
-            stock: obs.availability, coupon: null, checkFreq: "normal",
+            stock: obs.availability, coupon: null,
+            checkFreq: (preset && preset.checkFreq) || "normal",
             unitCount: null, unitLabel: null, group: null,
             watchType,
-            condition: dwSanitizeCondition(null, watchType),
+            condition: dwSanitizeCondition(preset && preset.condition, watchType),
             snapshot: obs.text, value: obs.value,
-            confirmChange: watchType === "text",
+            confirmChange: preset ? preset.confirmChange === true : watchType === "text",
+            templateId: (preset && preset.id) || null,
+            paused: false, ignorePatterns: [], tolerancePercent: null,
+            minChangePercent: null, failStreak: 0, lastCheckMs: null,
+            lastMethod: null, lastSuccessAt: now,
             pendingSnapshot: null, elementTag: obs.tag,
             history: [point]
           };
@@ -358,7 +392,7 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "dw-extract") { sendResponse(extract()); return false; }
     if (msg.type === "dw-pick") { startPicker(sendResponse); return true; }
-    if (msg.type === "dw-pick-watch") { startWatchPicker(sendResponse); return true; }
+    if (msg.type === "dw-pick-watch") { startWatchPicker(sendResponse, msg.preset || null); return true; }
     if (msg.type === "dw-extract-selector" && msg.selector) {
       try {
         const el = document.querySelector(msg.selector);

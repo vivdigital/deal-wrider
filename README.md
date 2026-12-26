@@ -53,6 +53,24 @@ Icons are committed in `icons/`, so a GitHub source download works:
 - **Alerts** by Chrome notification: target hit, big drop, new tracked
   low, back in stock, watch conditions. Turbo watches check every
   15 minutes while Chrome is open.
+- **Smarter checks (0.6).** Element watches re-read fetched HTML
+  before opening a tab. Every watch shows diagnostics (duration,
+  method, next check, failure streak) and health — selector-broken,
+  failing, or stale watches are flagged, with one-click re-pick to
+  repair a broken selector. Anti-noise v2: per-watch ignore patterns
+  (text or /regex/), numeric tolerance %, minimum-change threshold.
+- **Delivery your way.** Instant alerts, hourly digest, or daily
+  digest; quiet hours hold alerts until morning. Pause any watch,
+  bulk pause/resume/delete/export in the dashboard, or flip vacation
+  mode to pause all scheduled checks.
+- **Templates (0.7).** One-click guided setups — Amazon price +
+  stock, Broadway lottery, Met Opera rush, ticket on-sale, flight
+  fare, restock, appointment slot — with condition and frequency
+  prefilled. Save any watch as your own template; export/import
+  template files to share via wrider.dev.
+- **Dashboard stats + shortcuts.** Active/paused counts, alerts this
+  week, best drop at a glance. Keyboard: `/` search, `c` check all,
+  `v` vacation, `Esc` clear, `?` help.
 
 ## Honest limits
 

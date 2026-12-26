@@ -20,8 +20,22 @@
   <nav class="tabs" id="tabs">
     <button data-tab="product" class="active">This product</button>
     <button data-tab="tracked">Tracked <span id="tracked-count" class="badge"></span></button>
+    <button data-tab="templates">Templates</button>
     <button data-tab="settings">Settings</button>
   </nav>
+  <section id="onboarding" hidden aria-label="Getting started">
+    <h2>Watch anything in 3 steps</h2>
+    <ol>
+      <li id="onboard-step-1"><strong>Pick an element</strong> on any page — price, date, button, text.</li>
+      <li id="onboard-step-2" hidden><strong>Set the condition</strong> — below a price, back in stock, tickets open.</li>
+      <li id="onboard-step-3" hidden><strong>Get alerted</strong> — notification, feed, or email via your own AWS SES.</li>
+    </ol>
+    <div class="row buttons">
+      <button id="onboard-next" class="primary">Next</button>
+      <button id="onboard-pick">Pick an element now</button>
+      <button id="onboard-skip">Skip</button>
+    </div>
+  </section>
   <div class="tab-page" id="tab-product">
     <div id="found" hidden>
       <div class="product">
@@ -80,6 +94,11 @@
       <button id="open-dashboard-2">Open dashboard</button>
     </div>
   </div>
+  <div class="tab-page" id="tab-templates" hidden>
+    <p class="hint">One-click guided setups. Pick a template, then click the element on this page.</p>
+    <div id="template-list"></div>
+    <p class="hint" id="template-status" role="status"></p>
+  </div>
   <div class="tab-page" id="tab-settings" hidden>
     <section class="global">
       <label class="field">Normal items: check every
@@ -89,6 +108,18 @@
         <span><input type="number" id="drop-percent" min="1" max="90" step="1"> %</span>
       </label>
       <label><input type="checkbox" id="notifications"> Price-drop + back-in-stock notifications</label>
+      <label class="field">Alert delivery
+        <select id="alert-mode">
+          <option value="instant">Instant</option>
+          <option value="hourly">Hourly digest</option>
+          <option value="daily">Daily digest (9am)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="quiet-enabled"> Quiet hours (hold alerts, deliver after)</label>
+      <label class="field">Quiet from <input type="time" id="quiet-start"></label>
+      <label class="field">Quiet until <input type="time" id="quiet-end"></label>
+      <label><input type="checkbox" id="vacation-mode"> Vacation mode — pause all scheduled checks</label>
+      <div class="row buttons"><button id="flush-digest">Send queued digest now</button></div>
       <p class="hint">Turbo checks every 15 minutes, hot hourly, sleepy daily, normal uses the setting above. Checks run while Chrome is open. History starts the day you track. No account, no paywall, no caps.</p>
       <fieldset class="ses">
         <legend>Email alerts via your AWS SES (optional)</legend>

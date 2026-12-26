@@ -34,7 +34,11 @@ async function cleanupCheckTabs() {
 }
 chrome.runtime.onInstalled.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
 chrome.runtime.onStartup.addListener(() => { schedule(); updateBadge(); cleanupCheckTabs(); });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === ALARM) checkAll(); });
+chrome.alarms.onAlarm.addListener(async a => {
+  if (a.name !== ALARM) return;
+  await flushDigestIfDue(await dwLoadSettings());
+  checkAll();
+});
 cleanupCheckTabs();
 
 function extractFromHtml(html, host) {
@@ -47,8 +51,22 @@ async function checkViaFetch(item) {
   if (/are you a robot|robot check|enter the characters you see|verify you are human/i.test(html.slice(0, 20000)))
     return { ok: false, reason: "bot check" };
   const details = dwExtractDetailsFromHtml(html, item.host);
-  if (!details.price) return { ok: false, reason: "price not found", stock: details.stock, coupon: details.coupon };
-  return { ok: true, price: details.price, stock: details.stock, coupon: details.coupon };
+  // Element-scoped re-read: if the picked element is in the static HTML,
+  // use it and skip opening a tab entirely.
+  if (item.selector) {
+    const text = dwExtractElementFromHtml(html, item.selector);
+    if (text) {
+      const price = dwParsePrice(text);
+      if (item.watchType && item.watchType !== "price")
+        return { ok: true, method: "html", price, text,
+          value: dwExtractNumber(text), availability: dwAvailabilityFromText(text),
+          stock: details.stock, coupon: details.coupon };
+      if (price) return { ok: true, method: "html", price,
+        stock: details.stock, coupon: details.coupon };
+    }
+  }
+  if (!details.price) return { ok: false, method: "html", reason: "price not found", stock: details.stock, coupon: details.coupon };
+  return { ok: true, method: "html", price: details.price, stock: details.stock, coupon: details.coupon };
 }
 function waitForTab(tabId, timeoutMs) {
   return new Promise(resolve => {
@@ -79,14 +97,14 @@ async function checkViaTab(item) {
         const hostOk = found && (!found.host ||
           found.host.replace(/^www\./, "") === item.host.replace(/^www\./, ""));
         if (hostOk && item.watchType && item.watchType !== "price" && found.text)
-          return { ok: true, price: found.price || null, text: found.text,
+          return { ok: true, method: "tab", price: found.price || null, text: found.text,
             value: found.value, availability: found.availability || null,
             stock: found.stock || null, coupon: found.coupon || null };
         if (hostOk && found.price > 0)
-          return { ok: true, price: found.price, stock: found.stock || null, coupon: found.coupon || null };
+          return { ok: true, method: "tab", price: found.price, stock: found.stock || null, coupon: found.coupon || null };
       } catch { /* not ready */ }
     }
-    return { ok: false, reason: isElementWatch
+    return { ok: false, method: "tab", reason: isElementWatch
       ? "watched element not found — re-pick it" : "price not found" };
   } catch (e) {
     return { ok: false, reason: String(e && e.message || e) };
@@ -98,8 +116,15 @@ async function checkViaTab(item) {
   }
 }
 async function checkItem(item) {
-  if (item.selector || (item.watchType && item.watchType !== "price"))
+  if (item.selector || (item.watchType && item.watchType !== "price")) {
+    // Fast path first: element-scoped HTML re-read; live tab only if the
+    // element is JS-rendered or the selector is complex.
+    try {
+      const viaHtml = await checkViaFetch(item);
+      if (viaHtml.ok) return viaHtml;
+    } catch { /* fall through to tab */ }
     return checkViaTab(item);
+  }
   let first;
   try { first = await checkViaFetch(item); }
   catch (e) { first = { ok: false, reason: String(e && e.message || e) }; }
@@ -107,7 +132,7 @@ async function checkItem(item) {
   const viaTab = await checkViaTab(item);
   return viaTab.ok ? viaTab : first;
 }
-function checkAll(onlyId) {
+function checkAll(onlyId, manual) {
   if (checking) return checking;
   checking = (async () => {
     const items = await dwLoadItems();
@@ -115,12 +140,18 @@ function checkAll(onlyId) {
     const touched = {};
     for (const item of Object.values(items)) {
       if (onlyId && item.id !== onlyId) continue;
-      if (!onlyId && !dwIsDue(item, settings)) continue;
+      if (!onlyId && item.paused) continue; // per-watch pause always respected
+      if (!onlyId && !manual && !dwIsDue(item, settings)) continue;
       await new Promise(r => setTimeout(r, 800 + Math.random() * 1500));
       const prevStock = item.stock || null;
       const prevSnapshot = item.snapshot || null;
+      const startedAt = Date.now();
       const result = await checkItem(item);
       item.lastChecked = Date.now();
+      item.lastCheckMs = item.lastChecked - startedAt;
+      item.lastMethod = result.method || null;
+      if (result.ok) { item.failStreak = 0; item.lastSuccessAt = item.lastChecked; }
+      else item.failStreak = (item.failStreak || 0) + 1;
       if (result.stock) item.stock = result.stock;
       if (result.coupon !== undefined) item.coupon = result.coupon || null;
       if (result.ok && item.watchType && item.watchType !== "price") {
@@ -181,6 +212,10 @@ function checkAll(onlyId) {
         fresh[id].snapshot = checked.snapshot;
         fresh[id].value = checked.value;
         fresh[id].pendingSnapshot = checked.pendingSnapshot;
+        fresh[id].failStreak = checked.failStreak || 0;
+        fresh[id].lastCheckMs = checked.lastCheckMs;
+        fresh[id].lastMethod = checked.lastMethod;
+        fresh[id].lastSuccessAt = checked.lastSuccessAt;
       }
       await dwSaveItems(fresh);
       updateBadge(fresh);
@@ -194,31 +229,62 @@ function checkAll(onlyId) {
 // Every alert lands in the dashboard feed; notification + optional SES
 // email are delivery channels on top. Feed is written even if
 // notifications are off, so nothing is silently lost.
-async function dispatchAlert(item, reason, before, after, settings) {
-  const alert = dwMakeAlert(item, reason, before, after);
-  await dwAddAlert(alert);
+async function deliverAlert(alert, settings) {
   if (settings.notifications) {
-    chrome.notifications.create("dw-" + item.id, {
+    chrome.notifications.create("dw-" + alert.itemId, {
       type: "basic", iconUrl: "icons/icon128.png",
-      title: "Deal Wrider: " + reason,
-      message: item.title.slice(0, 120)
+      title: "Deal Wrider: " + alert.reason,
+      message: alert.title.slice(0, 120)
     });
   }
   try {
     const ses = await dwLoadSes();
     if (dwSesConfigured(ses)) {
       await dwSendSesEmail(ses,
-        `Deal Wrider: ${reason}`,
-        `${item.title}\n${reason}\n` +
-        (before ? `Before: ${before}\n` : "") +
-        (after ? `Now: ${after}\n` : "") +
-        `\n${item.url}\n\n— Deal Wrider (wrider.dev)`);
+        `Deal Wrider: ${alert.reason}`,
+        `${alert.title}\n${alert.reason}\n` +
+        (alert.before ? `Before: ${alert.before}\n` : "") +
+        (alert.after ? `Now: ${alert.after}\n` : "") +
+        `\n${alert.url}\n\n— Deal Wrider (wrider.dev)`);
     }
   } catch (e) {
-    // Email failure never blocks the alert; record it in the feed.
-    await dwAddAlert(dwMakeAlert(item, "email failed: " + String(e && e.message || e).slice(0, 120), null, null));
+    await dwAddAlert(dwMakeAlert({ id: alert.itemId, title: alert.title, url: alert.url },
+      "email failed: " + String(e && e.message || e).slice(0, 120), null, null));
+  }
+}
+async function dispatchAlert(item, reason, before, after, settings) {
+  const alert = dwMakeAlert(item, reason, before, after);
+  await dwAddAlert(alert);
+  if (dwShouldDeliverNow(settings)) await deliverAlert(alert, settings);
+  else await dwQueueDigest(alert); // digest mode or quiet hours
+  updateBadge();
+}
+// Flush queued alerts as one digest notification + one SES email.
+async function flushDigestIfDue(settings, force) {
+  const queue = await dwLoadDigestQueue();
+  if (!queue.length) return false;
+  const due = dwDigestDueAt(settings, queue[0].t);
+  const quietOver = !dwInQuietHours(settings);
+  const instantHeld = settings.alertMode === "instant" && quietOver;
+  if (!force && !instantHeld && (due == null || Date.now() < due)) return false;
+  await dwClearDigestQueue();
+  const summary = dwDigestSummary(queue);
+  if (settings.notifications) {
+    chrome.notifications.create("dw-digest", {
+      type: "basic", iconUrl: "icons/icon128.png",
+      title: summary.title,
+      message: queue.slice(0, 3).map(a => a.title.slice(0, 60)).join(" · ")
+    });
+  }
+  try {
+    const ses = await dwLoadSes();
+    if (dwSesConfigured(ses)) await dwSendSesEmail(ses, summary.title, summary.body);
+  } catch (e) {
+    await dwAddAlert(dwMakeAlert({ id: "digest", title: "Alert digest", url: "https://wrider.dev" },
+      "digest email failed: " + String(e && e.message || e).slice(0, 120), null, null));
   }
   updateBadge();
+  return true;
 }
 async function maybeAlert(item, prevPrice, price, settings, prevLow) {
   const reasons = dwAlertReasons(item, prevPrice, price, settings, prevLow);
@@ -252,7 +318,7 @@ async function updateBadge(items) {
 }
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "dw-check-now") {
-    checkAll(msg.id).then(() => sendResponse({ ok: true }));
+    checkAll(msg.id, true).then(() => sendResponse({ ok: true }));
     return true;
   }
   if (msg.type === "dw-ses-test") {
@@ -267,6 +333,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     })();
     return true;
   }
+  if (msg.type === "dw-flush-digest") {
+    dwLoadSettings().then(settings => flushDigestIfDue(settings, true))
+      .then(flushed => sendResponse({ ok: true, flushed }));
+    return true;
+  }
+  if (msg.type === "dw-badge") { updateBadge().then(() => sendResponse({ ok: true })); return true; }
   if (msg.type === "dw-alerts-read") {
     (async () => {
       const alerts = await dwLoadAlerts();

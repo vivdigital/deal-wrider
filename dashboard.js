@@ -1,10 +1,21 @@
 // Deal Wrider dashboard: full-page cards, sorting, groups.
 const $ = id => document.getElementById(id);
-let items = {}, alerts = [];
+let items = {}, alerts = [], settings = null, customTemplates = [];
+const selected = new Set();
 
 async function init() {
   items = await dwLoadItems();
   alerts = await dwLoadAlerts();
+  settings = await dwLoadSettings();
+  customTemplates = await dwLoadCustomTemplates();
+  bindBulk(); bindTemplatesIo(); bindKeyboard();
+  $("vacation").onclick = async () => {
+    settings = await dwLoadSettings();
+    settings.vacationMode = !settings.vacationMode;
+    await dwSaveSettings(settings);
+    render();
+  };
+  $("shortcuts-btn").onclick = () => { $("shortcuts").hidden = !$("shortcuts").hidden; };
   $("search").oninput = render;
   $("sort").onchange = render;
   $("filter").onchange = render;
@@ -17,13 +28,145 @@ async function init() {
   };
   chrome.storage.onChanged.addListener(async (c, area) => {
     if (area === "local" && c.dwItems) { items = await dwLoadItems(); render(); }
-    if (area === "local" && c.dwAlerts) { alerts = await dwLoadAlerts(); renderAlerts(); }
+    if (area === "local" && c.dwAlerts) { alerts = await dwLoadAlerts(); renderAlerts(); renderStats(); }
+    if (area === "local" && c.dwTemplates) { customTemplates = await dwLoadCustomTemplates(); renderTemplates(); }
   });
   $("alerts-read").onclick = async () => {
     await chrome.runtime.sendMessage({ type: "dw-alerts-read" }).catch(() => {});
     alerts = await dwLoadAlerts(); renderAlerts();
   };
-  render(); renderAlerts();
+  render(); renderAlerts(); renderTemplates();
+}
+function downloadJson(name, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  URL.revokeObjectURL(a.href);
+}
+function ioStatus(text, isError) {
+  const el = $("io-status");
+  el.textContent = text || "";
+  el.style.color = isError ? "#f87171" : "#4ade80";
+}
+function bindBulk() {
+  const apply = async action => {
+    if (!selected.size) return;
+    if (action === "delete" && !confirm(`Delete ${selected.size} watch(es)?`)) return;
+    items = await dwLoadItems();
+    const result = dwBulkApply(items, [...selected], action);
+    await dwSaveItems(result.items);
+    if (action === "delete") selected.clear();
+    items = await dwLoadItems(); render();
+    chrome.runtime.sendMessage({ type: "dw-badge" }).catch(() => {});
+  };
+  $("bulk-pause").onclick = () => apply("pause");
+  $("bulk-resume").onclick = () => apply("resume");
+  $("bulk-delete").onclick = () => apply("delete");
+  $("bulk-clear").onclick = () => { selected.clear(); render(); };
+  $("bulk-export").onclick = async () => {
+    items = await dwLoadItems(); settings = await dwLoadSettings();
+    const subset = {};
+    for (const id of selected) if (items[id]) subset[id] = items[id];
+    downloadJson("deal-wrider-watches.json", dwExportBundle(subset, settings, customTemplates));
+    ioStatus(`Exported ${Object.keys(subset).length} watch(es). SES credentials are never exported.`);
+  };
+}
+function bindTemplatesIo() {
+  $("export-templates").onclick = () =>
+    downloadJson("wrider-templates.json", dwTemplateBundle(dwAllTemplates(customTemplates)));
+  $("import-templates").onclick = () => $("import-templates-file").click();
+  $("import-templates-file").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    try {
+      const incoming = dwParseTemplateBundle(JSON.parse(await file.text()));
+      if (!incoming.length) throw new Error("none");
+      const merged = [...customTemplates];
+      for (const t of incoming)
+        if (!dwTemplateById(t.id, merged)) merged.push(t);
+      customTemplates = await dwSaveCustomTemplates(merged);
+      renderTemplates();
+      ioStatus(`Imported ${incoming.length} template(s).`);
+    } catch { ioStatus("Could not import templates — use a wrider-template JSON file.", true); }
+  };
+  $("export-all").onclick = async () => {
+    items = await dwLoadItems(); settings = await dwLoadSettings();
+    downloadJson("deal-wrider-export.json", dwExportBundle(items, settings, customTemplates));
+    ioStatus("Exported all watches. SES credentials are never exported.");
+  };
+  $("import-all").onclick = () => $("import-all-file").click();
+  $("import-all-file").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    try {
+      const bundle = dwParseImportBundle(JSON.parse(await file.text()));
+      if (!bundle) throw new Error("bad");
+      const count = Object.keys(bundle.items).length;
+      if (count) {
+        items = { ...(await dwLoadItems()), ...bundle.items };
+        await dwSaveItems(items); items = await dwLoadItems();
+      }
+      if (bundle.templates.length) {
+        const merged = [...customTemplates];
+        for (const t of bundle.templates) if (!dwTemplateById(t.id, merged)) merged.push(t);
+        customTemplates = await dwSaveCustomTemplates(merged);
+        renderTemplates();
+      }
+      render();
+      ioStatus(count ? `Imported ${count} watch(es).` : "No watches found in that file.", !count);
+    } catch { ioStatus("Could not import that file. Use a Deal Wrider JSON export.", true); }
+  };
+}
+function bindKeyboard() {
+  document.addEventListener("keydown", e => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (e.key === "Escape") {
+      selected.clear(); $("search").value = ""; render(); return;
+    }
+    if (/INPUT|TEXTAREA|SELECT/.test(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+    else if (e.key === "c") $("check-all").click();
+    else if (e.key === "v") $("vacation").click();
+    else if (e.key === "?") $("shortcuts").hidden = !$("shortcuts").hidden;
+  });
+}
+function renderStats() {
+  const stats = dwDashboardStats(items, alerts);
+  const bits = [`${stats.active} active`, `${stats.paused} paused`,
+    `${stats.alertsThisWeek} alert${stats.alertsThisWeek === 1 ? "" : "s"} this week`];
+  if (stats.failing) bits.push(`${stats.failing} need attention`);
+  if (stats.bestDrop) bits.push(`best drop ${stats.bestDrop.drop}% (${stats.bestDrop.title.slice(0, 40)})`);
+  if (settings && settings.vacationMode) bits.push("🏖 vacation mode — scheduled checks paused");
+  $("stats-header").textContent = bits.join(" · ");
+  const vac = $("vacation");
+  vac.setAttribute("aria-pressed", String(!!(settings && settings.vacationMode)));
+  vac.classList.toggle("active", !!(settings && settings.vacationMode));
+  vac.textContent = settings && settings.vacationMode ? "Vacation mode: ON" : "Vacation mode";
+}
+function renderTemplates() {
+  const grid = $("template-grid");
+  grid.replaceChildren();
+  for (const t of dwAllTemplates(customTemplates)) {
+    const el = document.createElement("article");
+    el.className = "card template-card";
+    const h = document.createElement("div");
+    h.className = "title"; h.textContent = `${t.icon} ${t.name}`;
+    const desc = document.createElement("p"); desc.className = "stats"; desc.textContent = t.description;
+    const meta = document.createElement("p"); meta.className = "stats";
+    meta.textContent = `${t.watchType} · ${dwConditionText({ condition: t.condition })} · ${t.checkFreq} checks`;
+    const ex = document.createElement("p"); ex.className = "stats"; ex.textContent = t.example;
+    const how = document.createElement("p"); how.className = "stats";
+    how.textContent = "Use: open the Deal Wrider popup on the page → Templates → " + t.name + ".";
+    el.append(h, desc, meta, ex, how);
+    if (t.suggestedUrl) {
+      const open = document.createElement("button");
+      open.textContent = "Open site";
+      open.setAttribute("aria-label", "Open suggested site for " + t.name);
+      open.onclick = () => chrome.tabs.create({ url: t.suggestedUrl });
+      el.appendChild(open);
+    }
+    grid.appendChild(el);
+  }
 }
 function renderAlerts() {
   const feed = $("alert-feed");
@@ -49,6 +192,8 @@ function matches(item, q, filter) {
   if (filter === "out") return item.stock === "out";
   if (filter === "coupon") return !!item.coupon;
   if (filter === "target") return !!(stats && item.targetPrice && stats.current <= item.targetPrice);
+  if (filter === "paused") return !!item.paused;
+  if (filter === "failing") return ["broken", "failing", "stale"].includes(dwWatchHealth(item, settings).status);
   if (filter.startsWith("type-")) return (item.watchType || "price") === filter.slice(5);
   return true;
 }
@@ -105,7 +250,18 @@ function card(item, cheapestId) {
   const stats = dwStats(item);
   const delta = dwDropPercent(item);
   const el = document.createElement("article");
-  el.className = "card" + (item.id === cheapestId ? " cheapest" : "");
+  el.className = "card" + (item.id === cheapestId ? " cheapest" : "") + (item.paused ? " paused" : "");
+  const selectLabel = document.createElement("label");
+  selectLabel.className = "select-watch";
+  const selectBox = document.createElement("input");
+  selectBox.type = "checkbox"; selectBox.checked = selected.has(item.id);
+  selectBox.setAttribute("aria-label", "Select watch: " + item.title);
+  selectBox.onchange = () => {
+    if (selectBox.checked) selected.add(item.id); else selected.delete(item.id);
+    renderBulk();
+  };
+  selectLabel.append(selectBox, document.createTextNode(" select"));
+  el.appendChild(selectLabel);
   const top = document.createElement("div"); top.className = "top";
   const image = dwSafeImageUrl(item.image);
   if (image) { const img = document.createElement("img"); img.src = image; img.alt = ""; top.appendChild(img); }
@@ -151,7 +307,23 @@ function card(item, cheapestId) {
     : item.checkFreq === "hot" ? "Hot · hourly"
     : item.checkFreq === "sleepy" ? "Sleepy · daily" : "Normal checks"));
   if (item.lastError) badges.appendChild(badge("Last check: " + item.lastError, "out"));
+  const health = dwWatchHealth(item, settings);
+  if (health.status !== "ok")
+    badges.appendChild(badge(health.label, health.status === "paused" ? "" : "out"));
+  const tpl = item.templateId && dwTemplateById(item.templateId, customTemplates);
+  if (tpl) badges.appendChild(badge(tpl.icon + " " + tpl.name));
+  if (item.ignorePatterns && item.ignorePatterns.length)
+    badges.appendChild(badge(`Ignoring ${item.ignorePatterns.length} pattern(s)`));
+  if (item.tolerancePercent) badges.appendChild(badge(`±${item.tolerancePercent}% tolerance`));
+  if (item.minChangePercent) badges.appendChild(badge(`Min change ${item.minChangePercent}%`));
   el.appendChild(badges);
+  const diag = dwDiagnosticsText(item, settings);
+  if (diag) {
+    const diagLine = document.createElement("p");
+    diagLine.className = "stats diag";
+    diagLine.textContent = "Diagnostics: " + diag;
+    el.appendChild(diagLine);
+  }
 
   const canvas = document.createElement("canvas");
   el.appendChild(canvas);
@@ -202,7 +374,41 @@ function card(item, cheapestId) {
   units.value = item.unitCount || "";
   units.title = "Units in pack, for price-per-unit";
   units.onchange = () => saveField(item.id, { unitCount: parseFloat(units.value) > 0 ? parseFloat(units.value) : null });
+  const pauseBtn = document.createElement("button");
+  pauseBtn.textContent = item.paused ? "Resume" : "Pause";
+  pauseBtn.setAttribute("aria-label", (item.paused ? "Resume watch: " : "Pause watch: ") + item.title);
+  pauseBtn.onclick = () => saveField(item.id, { paused: !item.paused });
+  const repick = document.createElement("button");
+  repick.textContent = "Re-pick element";
+  repick.title = "Open the page and click the element again (fixes broken selectors)";
+  repick.onclick = async () => {
+    repick.disabled = true; repick.textContent = "Opening page…";
+    const tab = await chrome.tabs.create({ url: item.url });
+    const preset = { repickId: item.id, name: "Re-pick", watchType: item.watchType,
+      pickPrompt: "click the element this watch should follow" };
+    for (let i = 0; i < 20; i++) {
+      await new Promise(r => setTimeout(r, 700));
+      try {
+        await chrome.tabs.sendMessage(tab.id, { type: "dw-pick-watch", preset });
+        break; // any response (picked or Esc) ends the retry loop
+      } catch { /* page still loading */ }
+    }
+    repick.disabled = false; repick.textContent = "Re-pick element";
+  };
+  const saveTpl = document.createElement("button");
+  saveTpl.textContent = "Save as template";
+  saveTpl.onclick = async () => {
+    const name = prompt("Template name", item.title.slice(0, 60));
+    if (!name) return;
+    const tpl = dwTemplateFromItem(item, name);
+    if (!tpl) return;
+    customTemplates = await dwSaveCustomTemplates(
+      [...customTemplates.filter(t => t.id !== tpl.id), tpl]);
+    renderTemplates();
+    ioStatus(`Saved template “${tpl.name}”.`);
+  };
   const remove = document.createElement("button"); remove.textContent = "Remove";
+  remove.setAttribute("aria-label", "Remove watch: " + item.title);
   remove.onclick = async () => {
     items = await dwLoadItems();
     delete items[item.id];
@@ -239,14 +445,51 @@ function card(item, cheapestId) {
     confirmBox.title = "Require the change to persist across two checks before alerting";
     confirmBox.onchange = () => saveField(item.id, { confirmChange: confirmBox.checked });
     confirmLabel.append(confirmBox, document.createTextNode(" double-check"));
-    controls.append(open, check, freq, condSel, condVal, confirmLabel, remove);
+    controls.append(open, check, pauseBtn, freq, condSel, condVal, confirmLabel, repick, saveTpl, remove);
   } else {
-    controls.append(open, check, targetLabel, freq, group, units, remove);
+    controls.append(open, check, pauseBtn, targetLabel, freq, group, units, repick, saveTpl, remove);
   }
+  // Anti-noise v2 controls (all watch types)
+  const noise = document.createElement("div");
+  noise.className = "controls noise";
+  const ignoreLabel = document.createElement("label");
+  ignoreLabel.textContent = "Ignore";
+  const ignore = document.createElement("input");
+  ignore.type = "text"; ignore.placeholder = "text or /regex/ per line, ; separated";
+  ignore.title = "Ignore patterns: plain text or /regex/flags, separated by ; — stripped before comparing";
+  ignore.setAttribute("aria-label", "Ignore patterns for " + item.title);
+  ignore.value = (item.ignorePatterns || []).join("; ");
+  ignore.onchange = () => saveField(item.id,
+    { ignorePatterns: dwSanitizeIgnorePatterns(ignore.value.split(";")) });
+  ignoreLabel.appendChild(ignore);
+  const tolLabel = document.createElement("label");
+  tolLabel.textContent = "Tolerance %";
+  const tol = document.createElement("input");
+  tol.type = "number"; tol.min = "0"; tol.max = "100"; tol.step = "any";
+  tol.value = item.tolerancePercent || "";
+  tol.title = "Ignore numeric moves within this percent";
+  tol.onchange = () => saveField(item.id, { tolerancePercent: dwClampPercent(parseFloat(tol.value)) });
+  tolLabel.appendChild(tol);
+  const magLabel = document.createElement("label");
+  magLabel.textContent = "Min change %";
+  const mag = document.createElement("input");
+  mag.type = "number"; mag.min = "0"; mag.max = "100"; mag.step = "any";
+  mag.value = item.minChangePercent || "";
+  mag.title = "Only alert when a numeric move is at least this percent";
+  mag.onchange = () => saveField(item.id, { minChangePercent: dwClampPercent(parseFloat(mag.value)) });
+  magLabel.appendChild(mag);
+  noise.append(ignoreLabel, tolLabel, magLabel);
   el.appendChild(controls);
+  el.appendChild(noise);
   return el;
 }
+function renderBulk() {
+  for (const id of [...selected]) if (!items[id]) selected.delete(id);
+  $("bulk-bar").hidden = !selected.size;
+  $("bulk-count").textContent = selected.size + " selected";
+}
 function render() {
+  renderStats(); renderBulk();
   const q = ($("search").value || "").toLowerCase();
   const filter = $("filter").value;
   const mode = $("sort").value;
@@ -284,7 +527,7 @@ function render() {
   }
   if (all.length && !shown.length) {
     const p = document.createElement("p");
-    p.className = "hint"; p.textContent = "No tracked products match.";
+    p.className = "hint"; p.textContent = "No watches match — try clearing search or filter (Esc).";
     board.appendChild(p);
   }
 }

@@ -1,6 +1,6 @@
 // Deal Wrider popup.
 const $ = id => document.getElementById(id);
-let items = {}, settings, tab = null, found = null, currentId = null;
+let items = {}, settings, tab = null, found = null, currentId = null, customTemplates = [];
 function itemCurrency(item) { return (item && item.currency) || (found && found.currency) || "USD"; }
 async function init() {
   items = await dwLoadItems();
@@ -10,6 +10,13 @@ async function init() {
   $("check-hours").value = settings.checkHours;
   $("drop-percent").value = settings.dropPercent;
   $("notifications").checked = settings.notifications;
+  $("alert-mode").value = settings.alertMode || "instant";
+  $("quiet-enabled").checked = !!settings.quietEnabled;
+  $("quiet-start").value = settings.quietStart || "22:00";
+  $("quiet-end").value = settings.quietEnd || "07:00";
+  $("vacation-mode").checked = !!settings.vacationMode;
+  customTemplates = await dwLoadCustomTemplates();
+  renderTemplates(); bindOnboarding();
   const openDash = () => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
   $("open-dashboard").onclick = openDash;
   $("open-dashboard-2").onclick = openDash;
@@ -120,6 +127,9 @@ function renderTracked() {
     const extra = metaLine(item, item.currency);
     if (extra) bits.push(extra);
     if (item.checkFreq && item.checkFreq !== "normal") bits.push(item.checkFreq);
+    if (item.paused) bits.push("paused");
+    const health = dwWatchHealth(item, settings);
+    if (health.status === "broken" || health.status === "failing") bits.push(health.label);
     if (item.lastError) bits.push("last check: " + item.lastError);
     sub.textContent = bits.join(" · ");
     meta.append(t, sub);
@@ -154,7 +164,7 @@ function bindTabs() {
   document.querySelectorAll("#tabs button").forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b === btn));
-      for (const page of ["product", "tracked", "settings"])
+      for (const page of ["product", "tracked", "templates", "settings"])
         $("tab-" + page).hidden = page !== btn.dataset.tab;
       if (btn.dataset.tab === "tracked") $("search").focus();
     };
@@ -228,20 +238,34 @@ function setImportStatus(text, isError) {
 }
 function bindSettings() {
   const save = async () => {
-    settings = {
+    settings = dwSanitizeSettings({
+      ...(settings || {}),
       checkHours: Math.min(72, Math.max(1, Number($("check-hours").value) || 6)),
       dropPercent: Math.min(90, Math.max(1, Number($("drop-percent").value) || 10)),
-      notifications: $("notifications").checked
-    };
+      notifications: $("notifications").checked,
+      alertMode: $("alert-mode").value,
+      quietEnabled: $("quiet-enabled").checked,
+      quietStart: $("quiet-start").value,
+      quietEnd: $("quiet-end").value,
+      vacationMode: $("vacation-mode").checked
+    });
     await dwSaveSettings(settings);
   };
   $("check-hours").onchange = save;
   $("drop-percent").onchange = save;
   $("notifications").onchange = save;
+  for (const id of ["alert-mode", "quiet-enabled", "quiet-start", "quiet-end", "vacation-mode"])
+    $(id).onchange = save;
+  $("flush-digest").onclick = async e => {
+    e.target.disabled = true;
+    await chrome.runtime.sendMessage({ type: "dw-flush-digest" }).catch(() => {});
+    e.target.disabled = false;
+  };
   $("export").onclick = async () => {
     items = await dwLoadItems();
     settings = await dwLoadSettings();
-    const blob = new Blob([JSON.stringify({ items, settings }, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(
+      dwExportBundle(items, settings, customTemplates), null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = "deal-wrider-export.json";
@@ -257,6 +281,13 @@ function bindSettings() {
       const parsed = JSON.parse(await file.text());
       if (!parsed || typeof parsed !== "object") throw new Error("not an object");
       let imported = 0;
+      const bundle = dwParseImportBundle(parsed);
+      if (bundle && bundle.templates.length) {
+        const merged = [...customTemplates];
+        for (const t of bundle.templates) if (!dwTemplateById(t.id, merged)) merged.push(t);
+        customTemplates = await dwSaveCustomTemplates(merged);
+        renderTemplates();
+      }
       if (parsed.items) {
         const clean = dwSanitizeItems(parsed.items);
         imported = Object.keys(clean).length;
@@ -273,6 +304,13 @@ function bindSettings() {
         $("check-hours").value = settings.checkHours;
         $("drop-percent").value = settings.dropPercent;
         $("notifications").checked = settings.notifications;
+  $("alert-mode").value = settings.alertMode || "instant";
+  $("quiet-enabled").checked = !!settings.quietEnabled;
+  $("quiet-start").value = settings.quietStart || "22:00";
+  $("quiet-end").value = settings.quietEnd || "07:00";
+  $("vacation-mode").checked = !!settings.vacationMode;
+  customTemplates = await dwLoadCustomTemplates();
+  renderTemplates(); bindOnboarding();
       }
       if (!imported && !parsed.settings) {
         setImportStatus("No tracked products or settings found in that file.", true);
@@ -318,6 +356,67 @@ async function loadSes() {
       : "Failed: " + ((res && res.error) || "unknown error");
     status.style.color = res && res.ok ? "#4ade80" : "#f87171";
     e.target.disabled = false;
+  };
+}
+function renderTemplates() {
+  const list = $("template-list");
+  if (!list) return;
+  list.replaceChildren();
+  for (const t of dwAllTemplates(customTemplates)) {
+    const row = document.createElement("div");
+    row.className = "template-row";
+    const head = document.createElement("div");
+    head.className = "t"; head.textContent = `${t.icon} ${t.name}`;
+    const desc = document.createElement("div");
+    desc.className = "sub"; desc.textContent = t.description + " " + t.pickPrompt;
+    const use = document.createElement("button");
+    use.textContent = "Use on this page";
+    use.className = "primary";
+    use.setAttribute("aria-label", "Use template " + t.name + " on this page");
+    use.onclick = async () => {
+      const preset = { id: t.id, name: t.name, watchType: t.watchType,
+        condition: t.condition, checkFreq: t.checkFreq,
+        confirmChange: t.confirmChange, pickPrompt: t.pickPrompt };
+      try {
+        await chrome.tabs.sendMessage(tab.id, { type: "dw-pick-watch", preset });
+        window.close();
+      } catch {
+        $("template-status").textContent =
+          "Can't pick on this page — open the site first" +
+          (t.suggestedUrl ? ", e.g. " + t.suggestedUrl : "") + ", then use the template.";
+      }
+    };
+    row.append(head, desc, use);
+    if (t.suggestedUrl) {
+      const open = document.createElement("button");
+      open.textContent = "Open site";
+      open.onclick = () => chrome.tabs.create({ url: t.suggestedUrl });
+      row.appendChild(open);
+    }
+    list.appendChild(row);
+  }
+}
+function bindOnboarding() {
+  const show = settings && !settings.onboarded && !Object.keys(items).length;
+  $("onboarding").hidden = !show;
+  if (!show) return;
+  let step = 1;
+  const finish = async () => {
+    settings = dwSanitizeSettings({ ...(settings || {}), onboarded: true });
+    await dwSaveSettings(settings);
+    $("onboarding").hidden = true;
+  };
+  $("onboard-next").onclick = () => {
+    step++;
+    if (step > 3) { finish(); return; }
+    for (let i = 1; i <= 3; i++) $("onboard-step-" + i).hidden = i !== step;
+    $("onboard-next").textContent = step === 3 ? "Got it" : "Next";
+  };
+  $("onboard-skip").onclick = finish;
+  $("onboard-pick").onclick = async () => {
+    await finish();
+    chrome.tabs.sendMessage(tab.id, { type: "dw-pick-watch" }).catch(() => {});
+    window.close();
   };
 }
 init();

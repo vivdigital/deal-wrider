@@ -1,6 +1,9 @@
 // Deal Wrider shared: storage + price parsing helpers.
 // History lives in chrome.storage.local (sync caps items at 8KB).
-const DW_SETTINGS_DEFAULT = { checkHours: 6, dropPercent: 10, notifications: true };
+const DW_SETTINGS_DEFAULT = { checkHours: 6, dropPercent: 10, notifications: true,
+  alertMode: "instant", quietEnabled: false, quietStart: "22:00", quietEnd: "07:00",
+  vacationMode: false, onboarded: false };
+const DW_ALERT_MODES = ["instant", "hourly", "daily"];
 const DW_HISTORY_MAX = 400;
 const DW_CHECK_FREQS = { turbo: 0.25, hot: 1, normal: null, sleepy: 24 }; // normal = global setting
 const DW_WATCH_TYPES = ["price","stock","text","number","availability"];
@@ -132,6 +135,8 @@ function dwCheckIntervalHours(item, settings) {
   return Math.min(72, Math.max(1, global));
 }
 function dwIsDue(item, settings, now) {
+  if (item && item.paused) return false;
+  if (settings && settings.vacationMode) return false;
   const at = isFinite(now) ? now : Date.now();
   const last = item && isFinite(item.lastChecked) ? Number(item.lastChecked) : 0;
   return at - last >= dwCheckIntervalHours(item, settings) * 3600 * 1000;
@@ -251,9 +256,17 @@ function dwAlertReasons(item, prevPrice, price, settings, prevLow) {
     reasons.push(`hit your target of ${dwMoney(item.targetPrice, currency)}`);
   if (prevPrice && price < prevPrice) {
     const drop = Math.round(100 * (prevPrice - price) / prevPrice);
-    if (drop >= settings.dropPercent) reasons.push(`dropped ${drop}% from ${dwMoney(prevPrice, currency)}`);
+    const floor = Math.max(settings.dropPercent || 0,
+      isFinite(item.minChangePercent) ? item.minChangePercent : 0,
+      isFinite(item.tolerancePercent) ? item.tolerancePercent : 0);
+    if (drop >= floor && drop > (isFinite(item.tolerancePercent) ? item.tolerancePercent : 0))
+      reasons.push(`dropped ${drop}% from ${dwMoney(prevPrice, currency)}`);
   }
-  if (prevLow != null && price < prevLow && (item.history || []).length > 2)
+  const lowDrop = prevPrice ? Math.round(100 * (prevPrice - price) / prevPrice) : null;
+  const noiseFloor = Math.max(isFinite(item.minChangePercent) ? item.minChangePercent : 0,
+    isFinite(item.tolerancePercent) ? item.tolerancePercent : 0);
+  if (prevLow != null && price < prevLow && (item.history || []).length > 2 &&
+      (lowDrop == null || noiseFloor === 0 || lowDrop >= noiseFloor))
     reasons.push("new tracked low");
   return reasons;
 }
@@ -263,6 +276,12 @@ function dwSanitizeSettings(raw) {
   if (isFinite(raw.checkHours)) s.checkHours = Math.min(72, Math.max(1, Number(raw.checkHours)));
   if (isFinite(raw.dropPercent)) s.dropPercent = Math.min(90, Math.max(1, Number(raw.dropPercent)));
   if (typeof raw.notifications === "boolean") s.notifications = raw.notifications;
+  if (DW_ALERT_MODES.includes(raw.alertMode)) s.alertMode = raw.alertMode;
+  if (typeof raw.quietEnabled === "boolean") s.quietEnabled = raw.quietEnabled;
+  if (dwValidClock(raw.quietStart)) s.quietStart = raw.quietStart;
+  if (dwValidClock(raw.quietEnd)) s.quietEnd = raw.quietEnd;
+  if (typeof raw.vacationMode === "boolean") s.vacationMode = raw.vacationMode;
+  if (typeof raw.onboarded === "boolean") s.onboarded = raw.onboarded;
   return s;
 }
 function dwSanitizeCoupon(raw) {
@@ -322,6 +341,15 @@ function dwSanitizeItems(raw) {
       unitCount: isFinite(it.unitCount) && it.unitCount > 0 ? Number(it.unitCount) : null,
       unitLabel: typeof it.unitLabel === "string" ? it.unitLabel.slice(0, 24) : null,
       group: typeof it.group === "string" && it.group.trim() ? it.group.trim().slice(0, 80) : null,
+      paused: it.paused === true,
+      ignorePatterns: dwSanitizeIgnorePatterns(it.ignorePatterns),
+      tolerancePercent: dwClampPercent(it.tolerancePercent),
+      minChangePercent: dwClampPercent(it.minChangePercent),
+      failStreak: isFinite(it.failStreak) ? Math.max(0, Math.floor(it.failStreak)) : 0,
+      lastCheckMs: isFinite(it.lastCheckMs) ? Math.max(0, Math.round(it.lastCheckMs)) : null,
+      lastMethod: it.lastMethod === "html" || it.lastMethod === "tab" ? it.lastMethod : null,
+      lastSuccessAt: isFinite(it.lastSuccessAt) ? Number(it.lastSuccessAt) : null,
+      templateId: typeof it.templateId === "string" ? it.templateId.slice(0, 64) : null,
       history
     };
   }
@@ -497,15 +525,22 @@ function dwConditionText(item) {
 // change was seen but confirmChange requires it to persist one more check.
 function dwEvaluateWatch(item, observation) {
   const obs = observation || {};
-  const snapshot = dwNormalizeText(obs.text != null ? obs.text : item.snapshot);
+  const snapshot = dwApplyIgnorePatterns(
+    dwNormalizeText(obs.text != null ? obs.text : item.snapshot), item.ignorePatterns);
   const value = isFinite(obs.value) ? Number(obs.value)
     : (item.watchType === "number" || item.watchType === "price")
       ? dwExtractNumber(snapshot) : null;
-  const prevSnapshot = dwNormalizeText(item.snapshot);
+  const prevSnapshot = dwApplyIgnorePatterns(dwNormalizeText(item.snapshot), item.ignorePatterns);
   const prevValue = isFinite(item.value) ? Number(item.value) : null;
   const textChanged = snapshot !== "" && prevSnapshot !== "" && snapshot !== prevSnapshot;
-  const valueChanged = value != null && prevValue != null && value !== prevValue;
-  const changed = textChanged || valueChanged;
+  const pctMove = dwPercentChange(prevValue, value);
+  const tolerance = isFinite(item.tolerancePercent) ? item.tolerancePercent : 0;
+  const magnitude = isFinite(item.minChangePercent) ? item.minChangePercent : 0;
+  const valueChanged = value != null && prevValue != null && value !== prevValue &&
+    (pctMove == null || pctMove > tolerance);
+  const numericWatch = item.watchType === "number" || item.watchType === "price";
+  const changed = numericWatch && value != null && prevValue != null
+    ? valueChanged : (textChanged || valueChanged);
   const cond = item.condition || { kind: "change" };
   let alert = false, reason = null;
   const avail = obs.stock || dwAvailabilityFromText(snapshot);
@@ -515,7 +550,8 @@ function dwEvaluateWatch(item, observation) {
       if (value != null && cond.value != null && value < cond.value &&
           (prevValue == null || prevValue >= cond.value)) {
         alert = true; reason = `dropped below ${cond.value} (now ${value})`;
-      } else if (value != null && cond.value == null && prevValue != null && value < prevValue) {
+      } else if (value != null && cond.value == null && prevValue != null && value < prevValue &&
+          (pctMove == null || pctMove > tolerance) && (magnitude === 0 || pctMove == null || pctMove >= magnitude)) {
         alert = true; reason = `dropped to ${value}`;
       }
       break;
@@ -523,7 +559,8 @@ function dwEvaluateWatch(item, observation) {
       if (value != null && cond.value != null && value > cond.value &&
           (prevValue == null || prevValue <= cond.value)) {
         alert = true; reason = `rose above ${cond.value} (now ${value})`;
-      } else if (value != null && cond.value == null && prevValue != null && value > prevValue) {
+      } else if (value != null && cond.value == null && prevValue != null && value > prevValue &&
+          (pctMove == null || pctMove > tolerance) && (magnitude === 0 || pctMove == null || pctMove >= magnitude)) {
         alert = true; reason = `rose to ${value}`;
       }
       break;
@@ -545,13 +582,18 @@ function dwEvaluateWatch(item, observation) {
       }
       break;
     default: // change
-      if (changed) { alert = true; reason = "changed"; }
+      const numericOnly = item.watchType === "number" || item.watchType === "price";
+      if (changed && !(valueChanged && magnitude > 0 && pctMove != null &&
+          pctMove < magnitude && (numericOnly || !textChanged))) {
+        alert = true; reason = "changed";
+      }
   }
   // Double-check confirmation: first sighting is held as pending; the same
   // snapshot on the next check confirms. A different snapshot resets.
   let pending = null;
   if (alert && item.confirmChange) {
-    if (item.pendingSnapshot && dwNormalizeText(item.pendingSnapshot) === snapshot) {
+    if (item.pendingSnapshot &&
+        dwApplyIgnorePatterns(dwNormalizeText(item.pendingSnapshot), item.ignorePatterns) === snapshot) {
       pending = null; // confirmed — alert stands
     } else {
       pending = snapshot;
@@ -662,6 +704,368 @@ async function dwSendSesEmail(ses, subject, bodyText) {
   return true;
 }
 
+// ---- Smarter checks (0.6.0) ----------------------------------------------
+// Anti-noise v2, diagnostics/health, digest + quiet hours, bulk actions,
+// import/export bundles. All pure where possible; storage helpers at end.
+function dwValidClock(v) {
+  return typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+}
+function dwClampPercent(v) {
+  return isFinite(v) && Number(v) > 0 ? Math.min(100, Number(v)) : null;
+}
+function dwSanitizeIgnorePatterns(raw) {
+  const list = Array.isArray(raw) ? raw
+    : typeof raw === "string" ? raw.split(/\n|;/) : [];
+  const out = [];
+  for (const entry of list) {
+    const pat = String(entry || "").trim().slice(0, 200);
+    if (pat && !out.includes(pat)) out.push(pat);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+// Ignore patterns: "/regex/flags" or plain text (case-insensitive substring).
+// Invalid regex falls back to literal text removal — never throws.
+function dwApplyIgnorePatterns(text, patterns) {
+  let out = String(text || "");
+  for (const pat of dwSanitizeIgnorePatterns(patterns)) {
+    const m = pat.match(/^\/(.+)\/([a-z]*)$/s);
+    let applied = false;
+    if (m) {
+      try {
+        const flags = m[2].includes("g") ? m[2] : m[2] + "g";
+        out = out.replace(new RegExp(m[1], flags), " ");
+        applied = true;
+      } catch { /* literal fallback below */ }
+    }
+    if (!applied) {
+      const escaped = pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      out = out.replace(new RegExp(escaped, "gi"), " ");
+    }
+  }
+  return dwNormalizeText(out);
+}
+function dwPercentChange(prev, next) {
+  if (!isFinite(prev) || !isFinite(next) || prev === 0) return null;
+  return Math.abs(100 * (next - prev) / prev);
+}
+function dwNextCheckAt(item, settings) {
+  const last = item && isFinite(item.lastChecked) ? Number(item.lastChecked) : 0;
+  if (!last) return Date.now();
+  return last + dwCheckIntervalHours(item, settings) * 3600 * 1000;
+}
+// Health: ok | paused | broken (selector) | failing | stale.
+function dwWatchHealth(item, settings, now) {
+  const at = isFinite(now) ? now : Date.now();
+  const nextCheckAt = dwNextCheckAt(item, settings);
+  if (item && item.paused) return { status: "paused", label: "Paused", nextCheckAt };
+  if (settings && settings.vacationMode)
+    return { status: "paused", label: "Vacation mode", nextCheckAt };
+  const streak = item && isFinite(item.failStreak) ? item.failStreak : 0;
+  const err = String((item && item.lastError) || "");
+  if (streak >= 2 && /element not found|re-pick/i.test(err))
+    return { status: "broken", label: "Selector broken — re-pick element", nextCheckAt };
+  if (streak >= 3)
+    return { status: "failing", label: `Failing (${streak} checks): ${err || "unknown error"}`, nextCheckAt };
+  const intervalMs = dwCheckIntervalHours(item, settings) * 3600 * 1000;
+  const lastSuccess = item && isFinite(item.lastSuccessAt) ? item.lastSuccessAt
+    : item && isFinite(item.lastChecked) && !item.lastError ? item.lastChecked : 0;
+  if (lastSuccess && at - lastSuccess > Math.max(3 * intervalMs, 24 * 3600 * 1000))
+    return { status: "stale", label: "Stale — no successful check recently", nextCheckAt };
+  if (streak > 0) return { status: "failing", label: `Last check failed: ${err}`, nextCheckAt };
+  return { status: "ok", label: "Healthy", nextCheckAt };
+}
+function dwDiagnosticsText(item, settings) {
+  const bits = [];
+  if (item && item.lastMethod) bits.push(item.lastMethod === "html" ? "via HTML" : "via live tab");
+  if (item && isFinite(item.lastCheckMs)) bits.push((item.lastCheckMs / 1000).toFixed(1) + "s");
+  if (item && item.failStreak) bits.push(item.failStreak + " failure" + (item.failStreak === 1 ? "" : "s") + " in a row");
+  if (!(item && item.paused) && !(settings && settings.vacationMode))
+    bits.push("next " + new Date(dwNextCheckAt(item, settings)).toLocaleString());
+  return bits.join(" · ");
+}
+// Quiet hours (local time, may wrap midnight). Equal start/end = disabled.
+function dwInQuietHours(settings, date) {
+  if (!settings || !settings.quietEnabled) return false;
+  if (!dwValidClock(settings.quietStart) || !dwValidClock(settings.quietEnd)) return false;
+  if (settings.quietStart === settings.quietEnd) return false;
+  const d = date instanceof Date ? date : new Date();
+  const mins = d.getHours() * 60 + d.getMinutes();
+  const toMins = v => Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5));
+  const start = toMins(settings.quietStart), end = toMins(settings.quietEnd);
+  return start < end ? mins >= start && mins < end : mins >= start || mins < end;
+}
+function dwQuietEndsAt(settings, date) {
+  const d = date instanceof Date ? new Date(date) : new Date();
+  if (!dwInQuietHours(settings, d)) return null;
+  const end = settings.quietEnd;
+  const out = new Date(d);
+  out.setHours(Number(end.slice(0, 2)), Number(end.slice(3, 5)), 0, 0);
+  if (out <= d) out.setDate(out.getDate() + 1);
+  return out.getTime();
+}
+// When a queued digest should flush. Hourly: 1h after first queued alert.
+// Daily: next 09:00 local after queueing. Quiet hours push past their end.
+function dwDigestDueAt(settings, queuedAt, now) {
+  const mode = settings && settings.alertMode;
+  if (mode !== "hourly" && mode !== "daily") return null;
+  const q = isFinite(queuedAt) ? queuedAt : (isFinite(now) ? now : Date.now());
+  let due;
+  if (mode === "hourly") due = q + 3600 * 1000;
+  else {
+    const d = new Date(q);
+    d.setHours(9, 0, 0, 0);
+    if (d.getTime() <= q) d.setDate(d.getDate() + 1);
+    due = d.getTime();
+  }
+  const quietEnd = dwQuietEndsAt(settings, new Date(due));
+  if (quietEnd && quietEnd > due) due = quietEnd;
+  return due;
+}
+function dwShouldDeliverNow(settings, date) {
+  if (!settings || settings.alertMode !== "instant") return false;
+  return !dwInQuietHours(settings, date);
+}
+function dwDigestSummary(alerts) {
+  const list = Array.isArray(alerts) ? alerts : [];
+  const lines = list.map(a =>
+    `• ${a.title}: ${a.reason}` + (a.before && a.after ? ` (${a.before} → ${a.after})` : "") +
+    (a.url ? `\n  ${a.url}` : ""));
+  return {
+    title: `Deal Wrider: ${list.length} alert${list.length === 1 ? "" : "s"}`,
+    body: lines.join("\n") + "\n\n— Deal Wrider (wrider.dev)"
+  };
+}
+// Bulk actions. Pure: returns { items, count } with a fresh items object.
+function dwBulkApply(items, ids, action) {
+  const out = { ...(items || {}) };
+  let count = 0;
+  for (const id of Array.isArray(ids) ? ids : []) {
+    if (!out[id]) continue;
+    if (action === "delete") { delete out[id]; count++; }
+    else if (action === "pause") { out[id] = { ...out[id], paused: true }; count++; }
+    else if (action === "resume") { out[id] = { ...out[id], paused: false }; count++; }
+  }
+  return { items: out, count };
+}
+function dwDashboardStats(items, alerts, now) {
+  const list = Array.isArray(items) ? items : Object.values(items || {});
+  const at = isFinite(now) ? now : Date.now();
+  const weekAgo = at - 7 * 24 * 3600 * 1000;
+  let bestDrop = null;
+  for (const item of list) {
+    const drop = dwDropPercent(item);
+    if (drop < 0 && (!bestDrop || drop < bestDrop.drop))
+      bestDrop = { id: item.id, title: item.title, drop };
+  }
+  return {
+    total: list.length,
+    active: list.filter(i => !i.paused).length,
+    paused: list.filter(i => i.paused).length,
+    failing: list.filter(i => (i.failStreak || 0) >= 3).length,
+    alertsThisWeek: (Array.isArray(alerts) ? alerts : []).filter(a => a.t >= weekAgo).length,
+    bestDrop
+  };
+}
+// Element-scoped HTML re-read: match simple selectors (#id, .class,
+// tag, tag.class, tag#id, descendant chains of those) in fetched HTML so
+// element watches can skip opening a tab. Returns text or null.
+function dwExtractElementFromHtml(html, selector) {
+  if (!html || !selector || typeof html !== "string") return null;
+  const parts = String(selector).split(/\s*>\s*|\s+/).filter(Boolean);
+  const last = parts[parts.length - 1];
+  if (!last || /[:[\]*+~]/.test(last)) return null; // complex selector: live tab
+  const m = last.match(/^([a-zA-Z][\w-]*)?(?:#([\w-]+))?(?:\.([\w-]+))?$/);
+  if (!m || (!m[1] && !m[2] && !m[3])) return null;
+  const [, tag, id, cls] = m;
+  const tagPat = tag ? tag : "[a-zA-Z][\\w-]*";
+  const openRe = new RegExp(`<(${tagPat})\\b([^>]*)>`, "gi");
+  const matches = [];
+  for (const hit of html.matchAll(openRe)) {
+    const attrs = hit[2] || "";
+    if (/\/>\s*$/.test(hit[0])) continue;
+    if (id && !new RegExp(`\\bid\\s*=\\s*["']${id}["']`, "i").test(attrs)) continue;
+    if (cls) {
+      const cm = attrs.match(/\bclass\s*=\s*["']([^"']*)["']/i);
+      if (!cm || !cm[1].split(/\s+/).includes(cls)) continue;
+    }
+    // Balance nested same-tag elements to the matching close tag.
+    const elTag = hit[1];
+    const scan = new RegExp(`</?${elTag}\\b[^>]*>`, "gi");
+    scan.lastIndex = hit.index + hit[0].length;
+    let depth = 1, inner = null, step;
+    while ((step = scan.exec(html))) {
+      if (step[0].startsWith("</")) { depth--; if (!depth) { inner = html.slice(hit.index + hit[0].length, step.index); break; } }
+      else if (!/\/>$/.test(step[0])) depth++;
+    }
+    if (inner == null) continue;
+    const text = dwNormalizeText(inner.replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " "));
+    if (text) matches.push(text);
+    if (matches.length > 1) return null; // ambiguous: live tab decides
+  }
+  return matches.length === 1 ? matches[0] : null;
+}
+
+// ---- Templates (0.7.0) ----------------------------------------------------
+// One-click guided setups. Gallery-ready share format:
+// { format: "wrider-template", version: 1, templates: [...] }
+const DW_TEMPLATES = [
+  { id: "amazon-price-stock", name: "Amazon price + stock", icon: "🛒",
+    description: "Watch an Amazon product's price and catch restocks.",
+    watchType: "price", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: false,
+    hostHint: "amazon.", suggestedUrl: "https://www.amazon.com",
+    pickPrompt: "Open the Amazon product, then click its price (or the availability line).",
+    example: "A sold-out gadget, a pricey LEGO set, diapers on subscribe-and-save." },
+  { id: "broadway-lottery", name: "Broadway lottery", icon: "🎭",
+    description: "Catch a lottery opening or a new performance date.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true,
+    hostHint: "", suggestedUrl: "https://lottery.broadwaydirect.com",
+    pickPrompt: "Open the lottery page, then click the date or Enter button area.",
+    example: "Lotto 666, a $45 rush lottery, a new week of entries." },
+  { id: "met-rush", name: "Met Opera rush", icon: "🎼",
+    description: "Watch for $25 rush tickets to open.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true,
+    hostHint: "metopera.org", suggestedUrl: "https://www.metopera.org",
+    pickPrompt: "Open the performance page, then click the rush/lottery status text.",
+    example: "Tosca rush, a Saturday matinee, first-come noon sale." },
+  { id: "ticket-onsale", name: "Ticket on-sale", icon: "🎟️",
+    description: "Know the moment tickets go on sale.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "hot", confirmChange: true,
+    hostHint: "", suggestedUrl: "https://www.ticketmaster.com",
+    pickPrompt: "Open the event page, then click the on-sale date or Buy button.",
+    example: "Concert presale, playoff tickets, a sold-out show adding dates." },
+  { id: "fare-watch", name: "Flight fare", icon: "✈️",
+    description: "Watch a fare and get alerted when it drops.",
+    watchType: "number", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: false,
+    hostHint: "", suggestedUrl: "https://www.united.com",
+    pickPrompt: "Search your flight, then click the fare for the flight you want.",
+    example: "EWR→Orlando under $160, a holiday weekend fare." },
+  { id: "restock", name: "Restock alert", icon: "📦",
+    description: "Get pinged when a sold-out item is back.",
+    watchType: "stock", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: false,
+    hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product page, then click the sold-out / availability text.",
+    example: "Sneakers, a console, a limited colorway." },
+  { id: "appointment-slot", name: "Appointment slot", icon: "🗓️",
+    description: "Catch an opening: reservations, DMV, doctor, tee time.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true,
+    hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the booking page, then click the availability / next-opening text.",
+    example: "A restaurant table, a passport appointment, a tee time." }
+];
+function dwSanitizeTemplate(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 80) : "";
+  if (!name) return null;
+  const watchType = DW_WATCH_TYPES.includes(raw.watchType) ? raw.watchType : "text";
+  const id = typeof raw.id === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(raw.id)
+    ? raw.id : "custom-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+  return {
+    id, name,
+    icon: typeof raw.icon === "string" ? raw.icon.slice(0, 8) : "👁️",
+    description: typeof raw.description === "string" ? raw.description.slice(0, 240) : "",
+    watchType,
+    condition: dwSanitizeCondition(raw.condition, watchType),
+    checkFreq: ["turbo", "hot", "normal", "sleepy"].includes(raw.checkFreq) ? raw.checkFreq : "normal",
+    confirmChange: raw.confirmChange === true,
+    hostHint: typeof raw.hostHint === "string" ? raw.hostHint.slice(0, 120) : "",
+    suggestedUrl: typeof raw.suggestedUrl === "string" && /^https?:\/\//.test(raw.suggestedUrl)
+      ? raw.suggestedUrl.slice(0, 500) : "",
+    pickPrompt: typeof raw.pickPrompt === "string" ? raw.pickPrompt.slice(0, 300)
+      : "Click the element you want to watch.",
+    example: typeof raw.example === "string" ? raw.example.slice(0, 240) : ""
+  };
+}
+function dwTemplateById(id, custom) {
+  return DW_TEMPLATES.find(t => t.id === id) ||
+    (Array.isArray(custom) ? custom.find(t => t.id === id) : null) || null;
+}
+function dwAllTemplates(custom) {
+  const seen = new Set(DW_TEMPLATES.map(t => t.id));
+  const extras = (Array.isArray(custom) ? custom : [])
+    .map(dwSanitizeTemplate).filter(t => t && !seen.has(t.id));
+  return [...DW_TEMPLATES, ...extras];
+}
+function dwApplyTemplate(item, template) {
+  const t = dwSanitizeTemplate(template);
+  if (!t) return item;
+  return { ...item, templateId: t.id, watchType: t.watchType,
+    condition: t.condition, checkFreq: t.checkFreq, confirmChange: t.confirmChange };
+}
+function dwTemplateFromItem(item, name) {
+  return dwSanitizeTemplate({
+    name: name || (item && item.title) || "My watch template",
+    description: "Saved from a Deal Wrider watch on " + ((item && item.host) || "the web") + ".",
+    watchType: item && item.watchType, condition: item && item.condition,
+    checkFreq: item && item.checkFreq, confirmChange: item && item.confirmChange,
+    hostHint: (item && item.host) || "",
+    pickPrompt: "Click the element you want to watch."
+  });
+}
+function dwTemplateBundle(templates) {
+  return { format: "wrider-template", version: 1,
+    exportedAt: new Date().toISOString(),
+    templates: (Array.isArray(templates) ? templates : DW_TEMPLATES)
+      .map(dwSanitizeTemplate).filter(Boolean) };
+}
+function dwParseTemplateBundle(parsed) {
+  if (!parsed || typeof parsed !== "object") return [];
+  const list = Array.isArray(parsed.templates) ? parsed.templates
+    : parsed.format === "wrider-template" && parsed.template ? [parsed.template] : [];
+  return list.map(dwSanitizeTemplate).filter(Boolean).slice(0, 100);
+}
+async function dwLoadCustomTemplates() {
+  const { dwTemplates } = await chrome.storage.local.get("dwTemplates");
+  return Array.isArray(dwTemplates) ? dwTemplates.map(dwSanitizeTemplate).filter(Boolean) : [];
+}
+async function dwSaveCustomTemplates(templates) {
+  const clean = (Array.isArray(templates) ? templates : [])
+    .map(dwSanitizeTemplate).filter(Boolean).slice(0, 100);
+  await chrome.storage.local.set({ dwTemplates: clean });
+  return clean;
+}
+// Import/export bundle. SES credentials are NEVER included — the bundle is
+// built field-by-field, and tests assert no credential keys appear.
+function dwExportBundle(items, settings, templates) {
+  return {
+    app: "deal-wrider", format: "deal-wrider-export", version: 2,
+    exportedAt: new Date().toISOString(),
+    items: dwSanitizeItems(items || {}),
+    settings: dwSanitizeSettings(settings || {}),
+    templates: dwTemplateBundle(templates || []).templates
+  };
+}
+function dwParseImportBundle(parsed) {
+  if (!parsed || typeof parsed !== "object") return null;
+  return {
+    items: parsed.items ? dwSanitizeItems(parsed.items) : {},
+    settings: parsed.settings ? dwSanitizeSettings(parsed.settings) : null,
+    templates: dwParseTemplateBundle(parsed)
+  };
+}
+// Digest queue storage (local). Alerts queue here in digest/quiet mode.
+async function dwLoadDigestQueue() {
+  const { dwDigestQueue } = await chrome.storage.local.get("dwDigestQueue");
+  return Array.isArray(dwDigestQueue) ? dwDigestQueue : [];
+}
+async function dwQueueDigest(alert) {
+  const queue = [...await dwLoadDigestQueue(), alert].slice(-200);
+  await chrome.storage.local.set({ dwDigestQueue: queue });
+  return queue;
+}
+async function dwClearDigestQueue() {
+  await chrome.storage.local.set({ dwDigestQueue: [] });
+}
+
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
     DW_HISTORY_MAX, DW_SETTINGS_DEFAULT, DW_CHECK_FREQS,
@@ -675,5 +1079,12 @@ if (typeof module !== "undefined" && module.exports)
     DW_WATCH_TYPES, DW_CONDITIONS, DW_ALERTS_MAX, DW_SES_DEFAULT,
     dwWatchId, dwSanitizeCondition, dwNormalizeText, dwExtractNumber,
     dwAvailabilityFromText, dwInferWatchType, dwConditionText, dwEvaluateWatch,
-    dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex
+    dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex,
+    DW_ALERT_MODES, dwValidClock, dwClampPercent, dwSanitizeIgnorePatterns,
+    dwApplyIgnorePatterns, dwPercentChange, dwNextCheckAt, dwWatchHealth,
+    dwDiagnosticsText, dwInQuietHours, dwQuietEndsAt, dwDigestDueAt,
+    dwShouldDeliverNow, dwDigestSummary, dwBulkApply, dwDashboardStats,
+    dwExtractElementFromHtml, DW_TEMPLATES, dwSanitizeTemplate, dwTemplateById,
+    dwAllTemplates, dwApplyTemplate, dwTemplateFromItem, dwTemplateBundle,
+    dwParseTemplateBundle, dwExportBundle, dwParseImportBundle
   };

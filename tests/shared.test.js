@@ -54,6 +54,6 @@ describe("helpers", () => {
     assert.equal(dwSafeImageUrl("ftp://img.example/a.jpg"), null);
     assert.equal(dwIdFor("https://www.amazon.com/dp/B00?tag=foo&utm_source=x&th=1"), "https://www.amazon.com/dp/B00?th=1");
     assert.deepEqual(dwSanitizeSettings({ checkHours: 0, dropPercent: 200, notifications: "yes" }),
-      { checkHours: 1, dropPercent: 90, notifications: true });
+      { checkHours: 1, dropPercent: 90, notifications: true, alertMode: 'instant', quietEnabled: false, quietStart: '22:00', quietEnd: '07:00', vacationMode: false, onboarded: false });
   });
 });

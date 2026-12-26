@@ -3,6 +3,58 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-26
+
+Templates & splash release. Tagline retained: "Watch any price,
+restock, or opening — on any page."
+
+### Added
+
+- One-click templates with guided setup: Amazon price + stock,
+  Broadway lottery, Met Opera rush, ticket on-sale, flight fare,
+  restock alert, appointment slot. Pick a template in the popup,
+  click the element — watch type, condition, frequency, and
+  double-check come prefilled.
+- Custom templates: save any watch as a template from the dashboard;
+  export/import template files in a gallery-ready format
+  (`wrider-template` v1) for wrider.dev sharing.
+- First-run onboarding (3 steps: pick element, set condition, get
+  alerted) in the popup; dashboard empty state teaches the same flow.
+- Dashboard stats header: active/paused watches, alerts this week,
+  best drop, watches needing attention.
+- Polish: keyboard shortcuts (`/` search, `c` check all, `v` vacation,
+  `Esc` clear, `?` help), accessibility labels, focus rings,
+  reduced-motion support, richer empty states.
+
+## [0.6.0] - 2026-12-26
+
+Smarter checks release.
+
+### Added
+
+- Element-scoped HTML re-read: element watches try fetched HTML
+  first and only open a live tab when the element is JS-rendered —
+  faster checks, fewer tabs.
+- Per-watch diagnostics + health: last check duration and method
+  (HTML/live tab), next check time, failure streak with honest
+  error, selector-broken / failing / stale warnings, and a one-click
+  re-pick flow that repairs broken selectors in place.
+- Anti-noise v2: per-watch ignore patterns (plain text or /regex/),
+  numeric tolerance %, and minimum-change magnitude threshold.
+- Alert delivery modes: instant, hourly digest, or daily digest
+  (9am), for both notifications and SES email; quiet hours hold
+  alerts and deliver after. Queued digest can be sent on demand.
+- Pause/resume per watch, bulk pause/resume/delete/export-selected
+  in the dashboard, and vacation mode (pause all scheduled checks;
+  manual checks still work).
+- Import/export v2 bundle (watches + settings + templates).
+  SES credentials are never exported — verified by test.
+
+### Changed
+
+- Price-drop and new-low alerts respect tolerance/magnitude floors;
+  target hits always alert.
+
 ## [0.5.0] - 2026-12-25
 
 Universal watcher release. Tagline: "Watch any price, restock, or
