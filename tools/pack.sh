@@ -5,7 +5,7 @@ out="${1:-$root/deal-wrider.zip}"
 cd "$root"
 rm -f "$out"
 files=(manifest.json background.js content.js shared.js alerts.js
-  popup.html popup.js popup.css
+  popup.html popup.js popup.css review-prompt.js
   dashboard.html dashboard.js dashboard.css
   README.md CHANGELOG.md
   icons/icon16.png icons/icon32.png icons/icon48.png icons/icon128.png)

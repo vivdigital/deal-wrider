@@ -24,6 +24,12 @@ async function init() {
   await loadSes();
   await loadChannels();
   await detect();
+
+  // Gentle review invitation: counts this open as one genuine use and shows
+  // the prompt only after 3+ days and 5+ uses (never again once dismissed or rated).
+  if (typeof WriderReviewPrompt !== "undefined") {
+    WriderReviewPrompt.maybeShow({ extensionName: "Deal Wrider", requireStoreInstall: true }).catch(() => {});
+  }
 }
 async function detect() {
   found = null;
