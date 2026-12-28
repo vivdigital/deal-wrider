@@ -53,7 +53,7 @@ function renderProduct() {
   $("found").hidden = !has;
   $("not-found").hidden = has;
   if (!has) return;
-  currentId = dwIdFor(found.url);
+  currentId = dwVariantWatchId(found.url, found.variantKey);
   const existing = items[currentId];
   const currency = itemCurrency(existing || found);
   $("p-title").textContent = found.title;
@@ -201,6 +201,7 @@ function bindTabs() {
     if (existing) {
       Object.assign(existing, fields);
       existing.title = found.title;
+      existing.variant = found.variant || existing.variant || null;
       existing.image = dwSafeImageUrl(found.image) || existing.image;
       existing.url = found.url; existing.host = found.host;
       if (found.currency) existing.currency = found.currency;
@@ -212,6 +213,7 @@ function bindTabs() {
         id: currentId, url: found.url, host: found.host, title: found.title,
         image: dwSafeImageUrl(found.image), currency: found.currency || "USD",
         selector: found.selector || null,
+        variant: found.variant || null,
         addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
         history: [point], ...fields
       };

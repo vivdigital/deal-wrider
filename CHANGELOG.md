@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.7] - 2026-12-28
+
+### Fixed
+
+- Product extraction now matches the selected variant. JSON-LD/meta tags often describe the default color/size (for example Zappos showed the black shoe at $126.00 from structured data while the chosen colorway on screen was $108.50), so the visible page price, main product image, and heading now win when they differ, structured data only fills gaps, and the popup source label says "page (selected variant)". The target pre-fill is computed from the corrected price. Background HTML checks use the same visible-first order, so checks cannot flip-flop between the selected variant and the structured-data default. Selected color/size is detected from the URL and selected swatches, shown in the title, and a variant that is not encoded in the URL gets its own watch pinned to the picked price element.
+
 ## [0.8.6] - 2026-12-27
 
 ### Fixed

@@ -330,6 +330,8 @@ function dwSanitizeItems(raw) {
       selector: typeof it.selector === "string" ? it.selector.slice(0, 500) : null,
       contextTitle: typeof it.contextTitle === "string" && it.contextTitle.trim()
         ? it.contextTitle.trim().slice(0, 300) : null,
+      variant: typeof it.variant === "string" && it.variant.trim()
+        ? it.variant.trim().slice(0, 200) : null,
       targetPrice: isFinite(it.targetPrice) && it.targetPrice > 0 ? Number(it.targetPrice) : null,
       addedAt: isFinite(it.addedAt) ? Number(it.addedAt) : (history[0] ? history[0].t : Date.now()),
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : (history.length ? history[history.length - 1].t : 0),
@@ -433,14 +435,120 @@ function dwStoreHtmlPrice(html, host) {
   }
   return null;
 }
+
+// ---- Selected-variant extraction (0.8.7) ---------------------------------
+// JSON-LD/meta often describe the default variant, not the color/size the
+// user selected (Zappos: popup showed black $126 structured data while the
+// page showed the chosen colorway at $108.50). The visible DOM price for
+// the selected variant wins; structured data only fills gaps. Background
+// HTML checks use the same visible-first order so checks cannot flip-flop
+// between the selected variant and the structured-data default.
+const DW_VARIANT_PARAMS = ["color", "colour", "size", "variant", "style",
+  "sku", "option", "finish", "pattern", "width", "length"];
+function dwVariantFromUrl(url) {
+  try {
+    const u = new URL(url);
+    const parts = [];
+    for (const key of DW_VARIANT_PARAMS) {
+      const v = u.searchParams.get(key);
+      if (v) parts.push(key + "=" + v.trim().toLowerCase());
+    }
+    // Path-encoded variant, e.g. Zappos /color/1133637
+    const m = u.pathname.match(/\/(?:color|colour|variant|style)\/([^\/]+)/i);
+    if (m) parts.push("color=" + decodeURIComponent(m[1]).toLowerCase());
+    if (!parts.length) return null;
+    return { key: parts.join("|"), label: null, inUrl: true };
+  } catch { return null; }
+}
+function dwVariantWatchId(url, variantKey) {
+  // URL already encodes the variant -> legacy page id (existing watches
+  // keep matching). Variant only in the DOM -> distinct id per variant.
+  if (!variantKey || dwVariantFromUrl(url)) return dwIdFor(url);
+  let hash = 0;
+  const raw = "variant|" + String(variantKey).toLowerCase();
+  for (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
+  return dwIdFor(url) + "#dw:v" + (hash >>> 0).toString(36);
+}
+function dwMergeExtraction(structured, dom) {
+  if (!dom || !(dom.price > 0)) return structured || null;
+  if (!structured || !(structured.price > 0))
+    return { ...dom, source: dom.source || "page" };
+  const conflict = Math.abs(dom.price - structured.price) >
+    Math.max(0.01, structured.price * 0.005);
+  if (!conflict) {
+    // Same price: structured data is fine, but the DOM image/title reflect
+    // the selected variant (og:image / JSON-LD image may be the default).
+    return { ...structured,
+      title: dom.title || structured.title,
+      image: dom.image || structured.image,
+      variant: dom.variant || structured.variant || null,
+      variantKey: dom.variantKey || structured.variantKey || null,
+      selector: dom.selector || structured.selector || null };
+  }
+  return { ...structured, ...dom,
+    currency: dom.currency || structured.currency || "USD",
+    stock: dom.stock || structured.stock || null,
+    coupon: dom.coupon || structured.coupon || null,
+    source: "page (selected variant)" };
+}
+// Visible price in fetched HTML: a price-looking element's text, excluding
+// struck/list/MSRP prices and recommendation rails. Structured data is
+// deliberately not consulted here.
+function dwVisiblePriceFromHtml(html) {
+  if (!html || typeof html !== "string") return null;
+  const clean = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<svg\b[\s\S]*?<\/svg>/gi, " ");
+  const h1 = clean.search(/<h1\b/i);
+  let best = null;
+  const re = /<([a-z][a-z0-9]*)\b([^>]*)>([^<]{1,80})<\/\1>/gi;
+  for (const m of clean.matchAll(re)) {
+    const [, tag, attrs, rawText] = m;
+    if (/^(s|del|strike)$/i.test(tag)) continue;
+    const text = rawText.replace(/&nbsp;|&#160;/gi, " ").trim();
+    const value = dwSinglePriceValue(text);
+    if (!value) continue;
+    const attrText = attrs.toLowerCase();
+    if (/(list|msrp|retail|was|original|rrp|compare|strike|strikethrough|regular-price)/.test(attrText)) continue;
+    if (/(recommend|carousel|related|similar|sponsored|also-like|recently-viewed)/.test(attrText)) continue;
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/.test(attrText)) continue;
+    const railBefore = clean.slice(Math.max(0, m.index - 2000), m.index).toLowerCase();
+    if (/class=["'][^"']*(recommend|carousel|related|similar|sponsored|also-like|recently-viewed)/.test(railBefore))
+      continue; // inside a recommendation rail, not the product buy box
+    const before = clean.slice(Math.max(0, m.index - 160), m.index)
+      .replace(/<[^>]+>/g, " ").toLowerCase();
+    if (/\b(list price|msrp|retail|was|originally|compare at)\b[^$]{0,30}$/.test(before.trim())) continue;
+    let score = 0;
+    if (/itemprop=["']price["']/.test(attrText)) score += 60;
+    if (/(price|amount|cost)/.test(attrText)) score += 50;
+    if (/(sale|current|now|final|special|deal|offer)/.test(attrText)) score += 25;
+    if (h1 >= 0) {
+      const dist = Math.abs(m.index - h1);
+      if (dist < 6000) score += 40 - Math.floor(dist / 200);
+    }
+    if (m.index < 60000) score += 10;
+    if (score < 50) continue; // need price-ish markup or h1 proximity
+    if (!best || score > best.score) best = { value, score };
+  }
+  return best ? best.value : null;
+}
 function dwExtractFromHtml(html, host) {
   if (!html || typeof html !== "string") return null;
-  return dwJsonLdPrice(html) || dwMetaPrice(html) || dwAmazonHtmlPrice(html) ||
-    dwStoreHtmlPrice(html, host);
+  // Visible/adapter DOM price first: it reflects the selected variant in
+  // the URL. JSON-LD/meta describe the default variant and only fill gaps.
+  return dwAmazonHtmlPrice(html) || dwStoreHtmlPrice(html, host) ||
+    dwVisiblePriceFromHtml(html) || dwJsonLdPrice(html) || dwMetaPrice(html);
 }
 function dwExtractDetailsFromHtml(html, host) {
+  const domPrice = dwAmazonHtmlPrice(html) || dwStoreHtmlPrice(html, host) ||
+    dwVisiblePriceFromHtml(html);
+  const structuredPrice = domPrice ? null : (dwJsonLdPrice(html) || dwMetaPrice(html));
   return {
-    price: dwExtractFromHtml(html, host),
+    price: domPrice || structuredPrice,
+    source: domPrice ? "page (selected variant)" : (structuredPrice ? "structured data" : null),
     stock: dwDetectStock(html),
     coupon: dwDetectCoupon(html)
   };
@@ -1148,6 +1256,7 @@ if (typeof module !== "undefined" && module.exports)
     dwIdFor, dwParsePrice, dwMoney, dwStats, dwAlertReasons, dwSanitizeItems,
     dwSanitizeSettings, dwCapHistory, dwSafeImageUrl, dwExtractFromHtml,
     dwExtractDetailsFromHtml, dwAmazonHtmlPrice, dwJsonLdPrice, dwMetaPrice,
+    dwVariantFromUrl, dwVariantWatchId, dwMergeExtraction, dwVisiblePriceFromHtml,
     dwStoreHtmlPrice, dwDetectStock, dwStockFromAvailability, dwDetectCoupon,
     dwParseCouponText, dwDealScore, dwDealScoreText, dwUnitPrice, dwUnitPriceText,
     dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,
