@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.6] - 2026-12-27
+
+### Fixed
+
+- Picking a price that is split across pieces (currency symbol, whole amount, decimal, cents — for example Amazon's price markup) now snaps to the enclosing full price, whichever piece is hovered or clicked. Clicking the cents of $16.95 no longer saves $95, and clicking the dollars or the cents of the same price saves the same element, so it dedupes into one watch. Snapping stops before any container that adds other text or a second price, and "Watch anything" still picks the exact clicked element.
+
 ## [0.8.5] - 2026-12-27
 
 ### Fixed

@@ -216,9 +216,12 @@
       last = null; lastOutline = "";
     };
     const over = e => {
-      if (!(e.target instanceof Element) || e.target === last) return;
+      if (!(e.target instanceof Element)) return;
+      // Highlight the whole price when hovering one piece of a split price.
+      const target = dwSnapPriceElement(e.target);
+      if (target === last) return;
       restoreOutline();
-      last = e.target; lastOutline = last.style.outline;
+      last = target; lastOutline = last.style.outline;
       last.style.outline = "2px solid #ff3131";
     };
     const out = e => { if (last && e.target === last) restoreOutline(); };
@@ -231,7 +234,10 @@
     };
     const click = e => {
       e.preventDefault(); e.stopPropagation();
-      const el = e.target;
+      // Split price (symbol / whole / decimal / cents in separate spans):
+      // use the enclosing full-price container so the price and selector
+      // are the same whichever piece was clicked.
+      const el = e.target instanceof Element ? dwSnapPriceElement(e.target) : e.target;
       const raw = (el && (el.getAttribute && el.getAttribute("content") || el.textContent)) || "";
       const price = dwParsePrice(raw);
       if (!price) {
