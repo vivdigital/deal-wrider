@@ -328,6 +328,8 @@ function dwSanitizeItems(raw) {
       currency: typeof it.currency === "string" && /^[A-Za-z]{3}$/.test(it.currency)
         ? it.currency.toUpperCase() : "USD",
       selector: typeof it.selector === "string" ? it.selector.slice(0, 500) : null,
+      contextTitle: typeof it.contextTitle === "string" && it.contextTitle.trim()
+        ? it.contextTitle.trim().slice(0, 300) : null,
       targetPrice: isFinite(it.targetPrice) && it.targetPrice > 0 ? Number(it.targetPrice) : null,
       addedAt: isFinite(it.addedAt) ? Number(it.addedAt) : (history[0] ? history[0].t : Date.now()),
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : (history.length ? history[history.length - 1].t : 0),
@@ -448,12 +450,14 @@ function dwExtractDetailsFromHtml(html, host) {
 // ---- Universal watcher (0.5.0) -------------------------------------------
 // Watch types: price | stock | text | number | availability.
 // Conditions: below | above | change | contains | not-contains | available.
-function dwWatchId(url, selector, watchType) {
-  // Price watches keep the legacy URL id (0.4.0 migration); element watches
-  // get a selector-scoped id so several watches can share one page.
-  if (!selector || watchType === "price") return dwIdFor(url);
+function dwWatchId(url, selector, watchType, contextTitle) {
+  // Identity = URL + selector + context fingerprint (nearest heading/title
+  // text). Picking two prices on one page (e.g. a cart) creates two watches;
+  // only an identical fingerprint dedupes. No selector = legacy page watch.
+  if (!selector) return dwIdFor(url);
   let hash = 0;
-  const raw = selector + "|" + (watchType || "text");
+  const raw = selector + "|" + (watchType || "text") + "|" +
+    dwNormalizeText(contextTitle || "").toLowerCase();
   for (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
   return dwIdFor(url) + "#dw:" + (hash >>> 0).toString(36);
 }
@@ -483,6 +487,17 @@ function dwNormalizeText(raw) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 1000);
+}
+// Truncated titles (e.g. a screen-reader copy plus a visible copy of the
+// same product name) read back as "NameName". Collapse an exact repeat so
+// dashboard titles and context fingerprints stay the product name once.
+function dwUndoubleText(text) {
+  const t = String(text || "").trim();
+  if (t.length >= 8 && t.length % 2 === 0) {
+    const half = t.slice(0, t.length / 2);
+    if (half === t.slice(t.length / 2) && half.trim().length >= 4) return half.trim();
+  }
+  return t;
 }
 function dwExtractNumber(raw) {
   if (raw == null) return null;
@@ -1093,7 +1108,7 @@ if (typeof module !== "undefined" && module.exports)
     dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,
     dwCouponText, dwStockText, dwSanitizeCoupon,
     DW_WATCH_TYPES, DW_CONDITIONS, DW_ALERTS_MAX, DW_SES_DEFAULT,
-    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwExtractNumber,
+    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwUndoubleText, dwExtractNumber,
     dwAvailabilityFromText, dwInferWatchType, dwConditionText, dwEvaluateWatch,
     dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex, dwValidSesRegion,
     DW_ALERT_MODES, dwValidClock, dwClampPercent, dwSanitizeIgnorePatterns,

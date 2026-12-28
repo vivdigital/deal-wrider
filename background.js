@@ -109,9 +109,10 @@ async function checkViaTab(item) {
     await new Promise(r => setTimeout(r, 1800));
     const isElementWatch = item.watchType && item.watchType !== "price";
     const messages = item.selector
-      ? (isElementWatch
-          ? [{ type: "dw-extract-selector", selector: item.selector }]
-          : [{ type: "dw-extract-selector", selector: item.selector }, { type: "dw-extract" }])
+      // A watch with a picked element reads only that element. Falling back
+      // to the page-wide price would record another item's price (or the
+      // subtotal) on same-page multi-watches such as a cart.
+      ? [{ type: "dw-extract-selector", selector: item.selector }]
       : [{ type: "dw-extract" }];
     for (const msg of messages) {
       try {
@@ -380,7 +381,10 @@ async function savePickedPrice(pick) {
   if (!validPickUrl(p.url)) return { ok: false, error: "bad url" };
   const price = Number(p.price);
   if (!isFinite(price) || price <= 0) return { ok: false, error: "bad price" };
-  const id = dwIdFor(p.url);
+  const selector0 = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const contextTitle = typeof p.contextTitle === "string" && p.contextTitle.trim()
+    ? p.contextTitle.trim().slice(0, 300) : null;
+  const id = dwWatchId(p.url, selector0, "price", contextTitle);
   const items = await dwLoadItems();
   const currency = (items[id] && items[id].currency) || "USD";
   const stock = p.stock === "in" || p.stock === "out" ? p.stock : null;
@@ -401,7 +405,8 @@ async function savePickedPrice(pick) {
     let host = "";
     try { host = new URL(p.url).hostname; } catch { /* validated above */ }
     items[id] = {
-      id, url: p.url, host, title: typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url,
+      id, url: p.url, host, contextTitle,
+      title: contextTitle || (typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url),
       image: null, currency: "USD", selector,
       targetPrice: Math.floor(price * 0.9 * 100) / 100,
       addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
@@ -442,7 +447,9 @@ async function savePickedWatch(pick) {
   const watchType = DW_WATCH_TYPES.includes(p.watchType) ? p.watchType : "text";
   const preset = p.preset && typeof p.preset === "object" ? p.preset : null;
   const obs = cleanObs(p.obs);
-  const id = dwWatchId(p.url, selector, watchType);
+  const contextTitle = typeof p.contextTitle === "string" && p.contextTitle.trim()
+    ? p.contextTitle.trim().slice(0, 300) : null;
+  const id = dwWatchId(p.url, selector, watchType, contextTitle);
   const items = await dwLoadItems();
   const now = Date.now();
   const point = { t: now, text: obs.text.slice(0, 500) };
@@ -460,7 +467,8 @@ async function savePickedWatch(pick) {
     const title = typeof p.title === "string" ? p.title : "";
     items[id] = {
       id, url: p.url, host,
-      title: (title + " — " + obs.text.slice(0, 60)).slice(0, 300),
+      contextTitle,
+      title: (contextTitle || (title + " — " + obs.text.slice(0, 60))).slice(0, 300),
       image: null, currency: "USD", selector,
       targetPrice: watchType === "price" && obs.price
         ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
