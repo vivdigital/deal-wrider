@@ -328,6 +328,8 @@ function dwSanitizeItems(raw) {
       currency: typeof it.currency === "string" && /^[A-Za-z]{3}$/.test(it.currency)
         ? it.currency.toUpperCase() : "USD",
       selector: typeof it.selector === "string" ? it.selector.slice(0, 500) : null,
+      contextTitle: typeof it.contextTitle === "string" && it.contextTitle.trim()
+        ? it.contextTitle.trim().slice(0, 300) : null,
       targetPrice: isFinite(it.targetPrice) && it.targetPrice > 0 ? Number(it.targetPrice) : null,
       addedAt: isFinite(it.addedAt) ? Number(it.addedAt) : (history[0] ? history[0].t : Date.now()),
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : (history.length ? history[history.length - 1].t : 0),
@@ -448,12 +450,14 @@ function dwExtractDetailsFromHtml(html, host) {
 // ---- Universal watcher (0.5.0) -------------------------------------------
 // Watch types: price | stock | text | number | availability.
 // Conditions: below | above | change | contains | not-contains | available.
-function dwWatchId(url, selector, watchType) {
-  // Price watches keep the legacy URL id (0.4.0 migration); element watches
-  // get a selector-scoped id so several watches can share one page.
-  if (!selector || watchType === "price") return dwIdFor(url);
+function dwWatchId(url, selector, watchType, contextTitle) {
+  // Identity = URL + selector + context fingerprint (nearest heading/title
+  // text). Picking two prices on one page (e.g. a cart) creates two watches;
+  // only an identical fingerprint dedupes. No selector = legacy page watch.
+  if (!selector) return dwIdFor(url);
   let hash = 0;
-  const raw = selector + "|" + (watchType || "text");
+  const raw = selector + "|" + (watchType || "text") + "|" +
+    dwNormalizeText(contextTitle || "").toLowerCase();
   for (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
   return dwIdFor(url) + "#dw:" + (hash >>> 0).toString(36);
 }

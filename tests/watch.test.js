@@ -34,9 +34,10 @@ test("infer watch type", () => {
   assert.strictEqual(m.dwInferWatchType("Some headline text here"), "text");
 });
 
-test("watch id: price keeps legacy, element watches scoped", () => {
+test("watch id: no selector keeps legacy, picked elements scoped", () => {
   const url = "https://example.com/show?utm_source=x";
-  assert.strictEqual(m.dwWatchId(url, "#a", "price"), "https://example.com/show");
+  assert.strictEqual(m.dwWatchId(url, null, "price"), "https://example.com/show");
+  assert.notStrictEqual(m.dwWatchId(url, "#a", "price"), "https://example.com/show");
   const a = m.dwWatchId(url, "#a", "text");
   const b = m.dwWatchId(url, "#b", "text");
   assert.notStrictEqual(a, b);

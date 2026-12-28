@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.5] - 2026-12-27
+
+### Fixed
+
+- Picking two prices on the same page (for example two items in an Amazon cart) no longer merges them into one watch with alternating prices. Watch identity is now URL + selector + nearby heading/title fingerprint; a second pick on a watched page creates a second watch, and only re-picking the identical element dedupes. Dashboard titles come from the element's context (the product name) instead of the page title. Existing watches are untouched.
+
 ## [0.8.4] - 2026-12-27
 
 ### Added

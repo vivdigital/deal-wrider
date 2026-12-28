@@ -191,6 +191,20 @@
     document.body.appendChild(banner);
     return banner;
   }
+  function contextTitleFor(el) {
+    // Nearest heading/link text around the picked element (cart rows, cards)
+    // so same-page watches get distinct titles and fingerprints.
+    let node = el;
+    for (let depth = 0; node && depth < 7; depth++, node = node.parentElement) {
+      const cand = node.querySelector &&
+        node.querySelector("h1,h2,h3,h4,[class*=title i] a,a[class*=title i]");
+      const text = cand && dwNormalizeText(cand.innerText || cand.textContent || "");
+      if (text && text.length >= 4 && !/^\$?[\d.,]+$/.test(text)) return text.slice(0, 300);
+      const label = node.getAttribute && (node.getAttribute("aria-label") || node.getAttribute("title"));
+      if (label && dwNormalizeText(label).length >= 4) return dwNormalizeText(label).slice(0, 300);
+    }
+    return null;
+  }
   let picking = false;
   function startPicker(sendResponse) {
     if (picking) return;
@@ -225,16 +239,17 @@
         return;
       }
       const selector = uniqueSelector(el);
+      const contextTitle = contextTitleFor(el);
       const stock = stockFromDom();
       const coupon = couponFromDom(adapterForHost());
       cleanup();
-      const id = dwIdFor(location.href);
+      const id = dwWatchId(location.href, selector, "price", contextTitle);
       // Storage is restricted to trusted extension pages, so the background
       // service worker saves the pick.
       chrome.runtime.sendMessage({
         type: "dw-picked-price",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
-          selector, price, stock, coupon }
+          selector, contextTitle, price, stock, coupon }
       }).then(res => {
         if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
         const done = res.existing
@@ -299,6 +314,7 @@
         return;
       }
       const selector = uniqueSelector(el);
+      const contextTitle = contextTitleFor(el);
       const watchType = (preset && preset.watchType) || dwInferWatchType(obs.text);
       cleanup();
       if (preset && preset.repickId) {
@@ -316,11 +332,11 @@
         }).catch(() => sendResponse({ ok: false, error: "could not save" }));
         return;
       }
-      const id = dwWatchId(location.href, selector, watchType);
+      const id = dwWatchId(location.href, selector, watchType, contextTitle);
       chrome.runtime.sendMessage({
         type: "dw-picked-watch",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
-          selector, watchType, obs,
+          selector, contextTitle, watchType, obs,
           preset: preset ? { id: preset.id || null, condition: preset.condition || null,
             checkFreq: preset.checkFreq || null,
             confirmChange: typeof preset.confirmChange === "boolean" ? preset.confirmChange : null } : null }
