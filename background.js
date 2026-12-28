@@ -109,9 +109,10 @@ async function checkViaTab(item) {
     await new Promise(r => setTimeout(r, 1800));
     const isElementWatch = item.watchType && item.watchType !== "price";
     const messages = item.selector
-      ? (isElementWatch
-          ? [{ type: "dw-extract-selector", selector: item.selector }]
-          : [{ type: "dw-extract-selector", selector: item.selector }, { type: "dw-extract" }])
+      // A watch with a picked element reads only that element. Falling back
+      // to the page-wide price would record another item's price (or the
+      // subtotal) on same-page multi-watches such as a cart.
+      ? [{ type: "dw-extract-selector", selector: item.selector }]
       : [{ type: "dw-extract" }];
     for (const msg of messages) {
       try {

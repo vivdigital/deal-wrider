@@ -198,7 +198,7 @@
     for (let depth = 0; node && depth < 7; depth++, node = node.parentElement) {
       const cand = node.querySelector &&
         node.querySelector("h1,h2,h3,h4,[class*=title i] a,a[class*=title i]");
-      const text = cand && dwNormalizeText(cand.innerText || cand.textContent || "");
+      const text = cand && dwUndoubleText(dwNormalizeText(cand.innerText || cand.textContent || ""));
       if (text && text.length >= 4 && !/^\$?[\d.,]+$/.test(text)) return text.slice(0, 300);
       const label = node.getAttribute && (node.getAttribute("aria-label") || node.getAttribute("title"));
       if (label && dwNormalizeText(label).length >= 4) return dwNormalizeText(label).slice(0, 300);

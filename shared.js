@@ -488,6 +488,17 @@ function dwNormalizeText(raw) {
     .trim()
     .slice(0, 1000);
 }
+// Truncated titles (e.g. a screen-reader copy plus a visible copy of the
+// same product name) read back as "NameName". Collapse an exact repeat so
+// dashboard titles and context fingerprints stay the product name once.
+function dwUndoubleText(text) {
+  const t = String(text || "").trim();
+  if (t.length >= 8 && t.length % 2 === 0) {
+    const half = t.slice(0, t.length / 2);
+    if (half === t.slice(t.length / 2) && half.trim().length >= 4) return half.trim();
+  }
+  return t;
+}
 function dwExtractNumber(raw) {
   if (raw == null) return null;
   if (typeof raw === "number") return isFinite(raw) ? raw : null;
@@ -1097,7 +1108,7 @@ if (typeof module !== "undefined" && module.exports)
     dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,
     dwCouponText, dwStockText, dwSanitizeCoupon,
     DW_WATCH_TYPES, DW_CONDITIONS, DW_ALERTS_MAX, DW_SES_DEFAULT,
-    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwExtractNumber,
+    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwUndoubleText, dwExtractNumber,
     dwAvailabilityFromText, dwInferWatchType, dwConditionText, dwEvaluateWatch,
     dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex, dwValidSesRegion,
     DW_ALERT_MODES, dwValidClock, dwClampPercent, dwSanitizeIgnorePatterns,
