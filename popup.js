@@ -204,6 +204,7 @@ function bindTabs() {
       existing.variant = found.variant || existing.variant || null;
       existing.image = dwSafeImageUrl(found.image) || existing.image;
       existing.url = found.url; existing.host = found.host;
+      if (found.canonicalUrl) existing.canonicalUrl = found.canonicalUrl;
       if (found.currency) existing.currency = found.currency;
     } else {
       const point = { t: Date.now(), price: found.price };
@@ -211,6 +212,7 @@ function bindTabs() {
       if (found.coupon) point.coupon = found.coupon;
       items[currentId] = {
         id: currentId, url: found.url, host: found.host, title: found.title,
+        canonicalUrl: found.canonicalUrl || null,
         image: dwSafeImageUrl(found.image), currency: found.currency || "USD",
         selector: found.selector || null,
         variant: found.variant || null,
@@ -238,6 +240,14 @@ function bindTabs() {
   };
   $("pick-watch").onclick = pickWatch;
   $("pick-watch-2").onclick = pickWatch;
+  const copyCleanLink = async () => {
+    const clean = found
+      ? dwCleanShareUrl(found.url, found.canonicalUrl)
+      : dwCleanShareUrl(tab && tab.url);
+    dwShowToast(await dwCopyText(clean) ? "Clean link copied" : "Copy failed — " + clean);
+  };
+  $("copy-clean-link").onclick = copyCleanLink;
+  $("copy-clean-link-2").onclick = copyCleanLink;
 }
 function setImportStatus(text, isError) {
   const el = $("import-status");

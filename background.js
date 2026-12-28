@@ -382,6 +382,7 @@ async function savePickedPrice(pick) {
   const price = Number(p.price);
   if (!isFinite(price) || price <= 0) return { ok: false, error: "bad price" };
   const selector0 = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const canonicalUrl = validPickUrl(p.canonicalUrl) ? p.canonicalUrl : null;
   const contextTitle = typeof p.contextTitle === "string" && p.contextTitle.trim()
     ? p.contextTitle.trim().slice(0, 300) : null;
   const id = dwWatchId(p.url, selector0, "price", contextTitle);
@@ -395,6 +396,7 @@ async function savePickedPrice(pick) {
   if (coupon) point.coupon = coupon;
   const existing = !!items[id];
   if (existing) {
+    if (canonicalUrl) items[id].canonicalUrl = canonicalUrl;
     items[id].selector = selector;
     items[id].lastChecked = Date.now();
     items[id].stock = stock; items[id].coupon = coupon;
@@ -405,7 +407,7 @@ async function savePickedPrice(pick) {
     let host = "";
     try { host = new URL(p.url).hostname; } catch { /* validated above */ }
     items[id] = {
-      id, url: p.url, host, contextTitle,
+      id, url: p.url, host, contextTitle, canonicalUrl,
       title: contextTitle || (typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url),
       image: null, currency: "USD", selector,
       targetPrice: Math.floor(price * 0.9 * 100) / 100,
@@ -444,6 +446,7 @@ async function savePickedWatch(pick) {
   const p = pick && typeof pick === "object" ? pick : {};
   if (!validPickUrl(p.url)) return { ok: false, error: "bad url" };
   const selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const canonicalUrl = validPickUrl(p.canonicalUrl) ? p.canonicalUrl : null;
   const watchType = DW_WATCH_TYPES.includes(p.watchType) ? p.watchType : "text";
   const preset = p.preset && typeof p.preset === "object" ? p.preset : null;
   const obs = cleanObs(p.obs);
@@ -458,6 +461,7 @@ async function savePickedWatch(pick) {
   if (obs.availability) point.stock = obs.availability;
   const existing = !!items[id];
   if (existing) {
+    if (canonicalUrl) items[id].canonicalUrl = canonicalUrl;
     items[id].snapshot = obs.text; items[id].value = obs.value;
     items[id].lastChecked = now; items[id].lastError = null;
     items[id].failStreak = 0; items[id].lastSuccessAt = now;
@@ -467,7 +471,7 @@ async function savePickedWatch(pick) {
     const title = typeof p.title === "string" ? p.title : "";
     items[id] = {
       id, url: p.url, host,
-      contextTitle,
+      contextTitle, canonicalUrl,
       title: (contextTitle || (title + " — " + obs.text.slice(0, 60))).slice(0, 300),
       image: null, currency: "USD", selector,
       targetPrice: watchType === "price" && obs.price

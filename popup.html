@@ -68,6 +68,7 @@
         <button id="untrack" hidden>Stop tracking</button>
       </div>
       <div class="row buttons">
+        <button id="copy-clean-link" title="Copy this product link without tracking parameters">Copy clean link</button>
         <button id="pick-watch-2">Watch anything else on this page</button>
       </div>
       <canvas id="chart" width="288" height="80" hidden></canvas>
@@ -78,6 +79,7 @@
       <div class="row buttons">
         <button id="pick" class="primary">Click the price myself</button>
         <button id="pick-watch">Watch anything</button>
+        <button id="copy-clean-link-2" title="Copy this page link without tracking parameters">Copy clean link</button>
       </div>
       <p class="hint">Point at a price, a date, a button, or any text — Deal Wrider watches it and alerts you when it changes, drops, or becomes available.</p>
       <p class="hint examples">Try: a Broadway lottery date · a sold-out item · a flight fare · tickets going on sale · an appointment slot.</p>
@@ -173,6 +175,7 @@
       <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a></p>
     </section>
   </div>
+  <div id="dw-toast" class="dw-toast" role="status" aria-live="polite"></div>
   <script src="shared.js"></script>
   <script src="alerts.js"></script>
   <script src="review-prompt.js"></script>

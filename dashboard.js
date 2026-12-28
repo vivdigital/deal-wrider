@@ -344,6 +344,13 @@ function card(item, cheapestId) {
   const controls = document.createElement("div"); controls.className = "controls";
   const open = document.createElement("button"); open.textContent = "Open";
   open.onclick = () => chrome.tabs.create({ url: item.url });
+  const copyLink = document.createElement("button"); copyLink.textContent = "Copy clean link";
+  copyLink.title = "Copy this watch link without tracking parameters";
+  copyLink.setAttribute("aria-label", "Copy clean link: " + item.title);
+  copyLink.onclick = async () => {
+    const clean = dwCleanShareUrl(item.url, item.canonicalUrl);
+    dwShowToast(await dwCopyText(clean) ? "Clean link copied" : "Copy failed — " + clean);
+  };
   const check = document.createElement("button"); check.textContent = "Check now";
   check.onclick = async () => {
     check.disabled = true; check.textContent = "Checking…";
@@ -445,9 +452,9 @@ function card(item, cheapestId) {
     confirmBox.title = "Require the change to persist across two checks before alerting";
     confirmBox.onchange = () => saveField(item.id, { confirmChange: confirmBox.checked });
     confirmLabel.append(confirmBox, document.createTextNode(" double-check"));
-    controls.append(open, check, pauseBtn, freq, condSel, condVal, confirmLabel, repick, saveTpl, remove);
+    controls.append(open, copyLink, check, pauseBtn, freq, condSel, condVal, confirmLabel, repick, saveTpl, remove);
   } else {
-    controls.append(open, check, pauseBtn, targetLabel, freq, group, units, repick, saveTpl, remove);
+    controls.append(open, copyLink, check, pauseBtn, targetLabel, freq, group, units, repick, saveTpl, remove);
   }
   // Anti-noise v2 controls (all watch types)
   const noise = document.createElement("div");

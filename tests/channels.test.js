@@ -314,11 +314,11 @@ describe("security invariants", () => {
     assert.match(read("background.js"), /setAccessLevel\(\{ accessLevel: "TRUSTED_CONTEXTS" \}\)/);
     assert.ok(!/chrome\.storage/.test(read("content.js")), "content script never touches storage");
   });
-  test("manifest permissions unchanged, version 0.8.7", () => {
+  test("manifest permissions unchanged, version 0.8.8", () => {
     const m = JSON.parse(read("manifest.json"));
     assert.deepStrictEqual(m.permissions, ["storage", "alarms", "notifications"]);
     assert.deepStrictEqual(m.host_permissions, ["<all_urls>"]);
-    assert.strictEqual(m.version, "0.8.7");
+    assert.strictEqual(m.version, "0.8.8");
   });
   test("no innerHTML in channel UI, no text-shadow, scanner intact, pack includes alerts.js", () => {
     for (const f of ["popup.js", "dashboard.js", "alerts.js"]) assert.ok(!/innerHTML|insertAdjacentHTML/.test(read(f)), f);

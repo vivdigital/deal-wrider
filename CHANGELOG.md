@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.8] - 2026-12-28
+
+### Added
+
+- **Copy clean link.** A lean, shareable version of the product link, from the popup's This product tab and every dashboard watch card: tracking, affiliate, and session parameters (utm_*, fbclid/gclid/msclkid, ref/ref_, RAN/ShareASale/Amazon affiliate params, session ids) are stripped, while the selected variant and product identity (color/size/sku/variant params, Zappos-style /color/ path, Amazon ASIN path) are preserved. When the page declares a rel=canonical URL it is used as the base, with the selected variant re-applied if the canonical drops or defaults it. Copies to the clipboard with a "Clean link copied" toast; no new permissions.
+
 ## [0.8.7] - 2026-12-28
 
 ### Fixed

@@ -332,6 +332,9 @@ function dwSanitizeItems(raw) {
         ? it.contextTitle.trim().slice(0, 300) : null,
       variant: typeof it.variant === "string" && it.variant.trim()
         ? it.variant.trim().slice(0, 200) : null,
+      canonicalUrl: typeof it.canonicalUrl === "string" &&
+          /^https?:\/\//.test(it.canonicalUrl)
+        ? it.canonicalUrl.slice(0, 4000) : null,
       targetPrice: isFinite(it.targetPrice) && it.targetPrice > 0 ? Number(it.targetPrice) : null,
       addedAt: isFinite(it.addedAt) ? Number(it.addedAt) : (history[0] ? history[0].t : Date.now()),
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : (history.length ? history[history.length - 1].t : 0),
@@ -468,6 +471,154 @@ function dwVariantWatchId(url, variantKey) {
   const raw = "variant|" + String(variantKey).toLowerCase();
   for (let i = 0; i < raw.length; i++) hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
   return dwIdFor(url) + "#dw:v" + (hash >>> 0).toString(36);
+}
+
+// ---- Clean share link (0.8.8) --------------------------------------------
+// Lean, shareable version of a product URL: tracking/affiliate/session
+// parameters stripped, variant + product-identity parameters preserved.
+// A rel=canonical URL, when the page declares one, is the base — but the
+// selected variant is re-applied if the canonical drops it (canonicals
+// usually point at the default color/size).
+const DW_TRACKING_PREFIXES = ["utm_", "pk_", "piwik_", "matomo_", "hsa_",
+  "mc_", "_hs", "vero_", "pd_rd_", "pf_rd_", "gad_", "aff_sub", "subid",
+  "sub_id", "at_", "wt_", "ns_", "icid", "cmpid"];
+const DW_TRACKING_PARAMS = new Set([
+  // Ad click ids
+  "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "twclid",
+  "ttclid", "yclid", "li_fat_id", "igshid", "igsh", "rb_clickid", "srsltid",
+  "gad_source", "wickedid", "epik", "qclid", "irclickid", "clickid",
+  "click_id", "clickid2",
+  // Referral / campaign
+  "ref", "ref_", "referrer", "referral", "refsrc", "ref_url", "source",
+  "campaign", "campaignid", "campaign_id", "adgroup", "adgroupid",
+  "adgroup_id", "adid", "ad_id", "trk", "trkcampaign", "tracking",
+  "tracker", "mkt_tok", "mc_cid", "mc_eid", "_ga", "_gl", "_gac", "_gid",
+  "_ke", "__hstc", "__hssc", "__hsfp", "hsctatracking", "hsenc", "hsmi",
+  "oly_enc_id", "oly_anon_id", "spm", "scm", "share", "shared", "si",
+  "feature", "app", "social_share",
+  // Affiliate networks (RAN/Rakuten, ShareASale, Amazon, eBay, Walmart…)
+  "ran", "mid", "raneaid", "ransiteid", "ranmid", "sscid", "afftrack",
+  "affiliate", "affiliate_id", "aff_id", "affid", "partner", "partner_id",
+  "partnerid", "u1", "tag", "ascsubtag", "linkcode", "linkid", "creative",
+  "creativeasin", "camp", "crid", "qid", "sr", "sprefix", "dib", "dib_tag",
+  "_encoding", "keywords", "mkcid", "mkrid", "mkevt", "campid", "toolid",
+  "customid", "affsellerid", "sourceid", "wmlspartner", "wl13", "veh",
+  "ircid", "sharedid", "subid1", "subid2", "subid3",
+  // Session ids / tokens (never share these)
+  "session", "sessionid", "session_id", "sid", "phpsessid", "jsessionid",
+  "asp.net_sessionid", "cfid", "cftoken", "token", "access_token",
+  "auth_token", "auth", "key", "api_key", "apikey"
+]);
+// Parameters that identify the product or the selected variant: never
+// stripped, and re-applied onto a canonical base that drops them.
+const DW_VARIANT_SHARE_PARAMS = new Set([...DW_VARIANT_PARAMS,
+  "variantid", "variant_id", "colorid", "color_id", "sizeid", "size_id",
+  "skuid", "sku_id", "optionid", "option_id"]);
+const DW_ESSENTIAL_SHARE_PARAMS = new Set([...DW_VARIANT_SHARE_PARAMS,
+  "asin", "id", "pid", "productid", "product_id", "itemid", "item_id",
+  "model", "upc", "ean", "isbn", "mpn", "partnumber", "part_number"]);
+function dwIsTrackingParam(name) {
+  const key = String(name || "").toLowerCase();
+  if (DW_ESSENTIAL_SHARE_PARAMS.has(key)) return false;
+  if (DW_TRACKING_PARAMS.has(key)) return true;
+  return DW_TRACKING_PREFIXES.some(p => key.startsWith(p));
+}
+function dwStripTrackingParams(u) {
+  for (const key of [...u.searchParams.keys()])
+    if (dwIsTrackingParam(key)) u.searchParams.delete(key);
+  u.username = ""; u.password = "";
+  if (/^#:~:/.test(u.hash)) u.hash = ""; // text-fragment highlight
+  return u;
+}
+function dwCleanShareUrl(url, canonicalUrl) {
+  let original;
+  try { original = new URL(String(url || "").trim()); } catch { return url; }
+  if (!/^https?:$/.test(original.protocol)) return url;
+  const canonicalRaw = canonicalUrl && typeof canonicalUrl === "object"
+    ? canonicalUrl.canonicalUrl : canonicalUrl;
+  let base = null;
+  if (canonicalRaw) {
+    try {
+      const raw = String(canonicalRaw).trim();
+      // Absolute http(s), or root-relative (content script normally
+      // resolves it first). Anything else is a broken canonical: ignore.
+      if (/^https?:\/\//i.test(raw) || /^\/(?!\/)/.test(raw)) {
+        const c = new URL(raw, original.href);
+        if (/^https?:$/.test(c.protocol)) base = c;
+      }
+    } catch { /* ignore a broken canonical */ }
+  }
+  if (!base) return dwStripTrackingParams(original).href;
+  dwStripTrackingParams(base);
+  base.hash = "";
+  // Re-apply the selected variant the canonical dropped (or defaulted):
+  // variant params from the page URL win over the canonical's.
+  for (const [key, value] of original.searchParams) {
+    const lower = key.toLowerCase();
+    if (DW_VARIANT_SHARE_PARAMS.has(lower)) base.searchParams.set(key, value);
+    else if (DW_ESSENTIAL_SHARE_PARAMS.has(lower) &&
+             ![...base.searchParams.keys()].some(k => k.toLowerCase() === lower))
+      base.searchParams.append(key, value);
+  }
+  // Path-encoded variant, e.g. Zappos /color/1133637: append it when the
+  // canonical stops at the product, replace a defaulted segment otherwise.
+  const seg = original.pathname.match(/\/(color|colour|variant|style|size|sku)\/([^\/]+)/i);
+  if (seg) {
+    const segRe = new RegExp("/" + seg[1] + "/[^\\/]+", "i");
+    if (segRe.test(base.pathname))
+      base.pathname = base.pathname.replace(segRe, "/" + seg[1] + "/" + seg[2]);
+    else if (!base.pathname.toLowerCase().includes("/" + seg[2].toLowerCase()))
+      base.pathname = base.pathname.replace(/\/$/, "") + "/" + seg[1] + "/" + seg[2];
+  }
+  // Amazon ASIN path: keep the exact product even if the canonical
+  // points at a parent/search page.
+  const asin = original.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[\/?]|$)/i);
+  if (asin && !base.pathname.toUpperCase().includes(asin[1].toUpperCase())) {
+    base.pathname = "/dp/" + asin[1].toUpperCase();
+    // The canonical was not this product (e.g. a search page): its query
+    // is not ours either. Keep only variant/identity params.
+    for (const key of [...base.searchParams.keys()])
+      if (!DW_ESSENTIAL_SHARE_PARAMS.has(key.toLowerCase()))
+        base.searchParams.delete(key);
+  }
+  return dwStripTrackingParams(base).href;
+}
+// Copy helper for extension pages (popup/dashboard). Async Clipboard API
+// first, textarea fallback; no clipboard permission needed either way.
+async function dwCopyText(text) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard &&
+        navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fall through to the textarea path */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return !!ok;
+  } catch { return false; }
+}
+function dwShowToast(message) {
+  let toast = document.getElementById("dw-toast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "dw-toast";
+    toast.className = "dw-toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    document.body.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toast._dwTimer);
+  toast._dwTimer = setTimeout(() => toast.classList.remove("show"), 2200);
 }
 function dwMergeExtraction(structured, dom) {
   if (!dom || !(dom.price > 0)) return structured || null;
@@ -1256,7 +1407,8 @@ if (typeof module !== "undefined" && module.exports)
     dwIdFor, dwParsePrice, dwMoney, dwStats, dwAlertReasons, dwSanitizeItems,
     dwSanitizeSettings, dwCapHistory, dwSafeImageUrl, dwExtractFromHtml,
     dwExtractDetailsFromHtml, dwAmazonHtmlPrice, dwJsonLdPrice, dwMetaPrice,
-    dwVariantFromUrl, dwVariantWatchId, dwMergeExtraction, dwVisiblePriceFromHtml,
+    dwVariantFromUrl, dwVariantWatchId, dwCleanShareUrl, dwIsTrackingParam,
+    dwCopyText, dwShowToast, dwMergeExtraction, dwVisiblePriceFromHtml,
     dwStoreHtmlPrice, dwDetectStock, dwStockFromAvailability, dwDetectCoupon,
     dwParseCouponText, dwDealScore, dwDealScoreText, dwUnitPrice, dwUnitPriceText,
     dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,

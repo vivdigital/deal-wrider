@@ -257,6 +257,14 @@
       source: "page"
     };
   }
+  function canonicalUrl() {
+    const link = document.querySelector('link[rel~="canonical"][href]');
+    if (!link) return null;
+    try {
+      const u = new URL(link.getAttribute("href"), location.href);
+      return /^https?:$/.test(u.protocol) ? u.href : null;
+    } catch { return null; }
+  }
   function extract() {
     const adapter = fromAdapter();
     // Adapter prices are already read from the visible DOM. Otherwise the
@@ -276,7 +284,8 @@
       variantKey: found.variantKey || (variant && variant.key) || null,
       stock: found.stock || stockFromDom(),
       coupon: found.coupon || couponFromDom(adapterForHost()),
-      url: location.href, host: location.hostname
+      url: location.href, host: location.hostname,
+      canonicalUrl: canonicalUrl()
     };
   }
   function uniqueSelector(el) {
@@ -378,6 +387,7 @@
       chrome.runtime.sendMessage({
         type: "dw-picked-price",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
+          canonicalUrl: canonicalUrl(),
           selector, contextTitle, price, stock, coupon }
       }).then(res => {
         if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
@@ -465,6 +475,7 @@
       chrome.runtime.sendMessage({
         type: "dw-picked-watch",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
+          canonicalUrl: canonicalUrl(),
           selector, contextTitle, watchType, obs,
           preset: preset ? { id: preset.id || null, condition: preset.condition || null,
             checkFreq: preset.checkFreq || null,
