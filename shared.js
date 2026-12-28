@@ -1097,6 +1097,51 @@ async function dwClearDigestQueue() {
   await chrome.storage.local.set({ dwDigestQueue: [] });
 }
 
+// ---- Split-price snapping (0.8.6) -----------------------------------------
+// Many stores render one price as separate pieces (currency symbol, whole
+// amount, decimal separator, cents), e.g. "$" + "16" + "." + "95". Clicking a
+// piece would save "95" as $95. Snap such a piece up to the smallest ancestor
+// whose text is exactly one clean price, and stop before any ancestor that
+// adds other text or a second price (sale + list price, product cards).
+const DW_ONE_PRICE_RE = /^(?:(?:(?:US|CA|AU|NZ|HK)\s?\$|[$€£¥₹₩]|USD|EUR|GBP|CAD|AUD)\s?(?:\d{1,3}(?:[.,\s\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)|(?:\d{1,3}(?:[.,\s\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s?(?:[$€£¥₹₩]|USD|EUR|GBP|CAD|AUD)|(?:\d{1,3}(?:[.,\s\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?))$/i;
+function dwCleanPriceText(text) {
+  return String(text == null ? "" : text).replace(/[\u200b-\u200f\u2060\ufeff]/g, "").replace(/\s+/g, " ").trim();
+}
+// Returns the price if text is exactly one price (optionally repeated once
+// for a screen-reader copy plus a visual copy), otherwise null.
+function dwSinglePriceValue(text) {
+  const t = dwCleanPriceText(text);
+  if (!t || t.length > 48) return null;
+  if (DW_ONE_PRICE_RE.test(t)) return dwParsePrice(t);
+  for (let i = 2; i < t.length - 1; i++) {
+    const a = t.slice(0, i).trim(), b = t.slice(i).trim();
+    if (a && a === b && DW_ONE_PRICE_RE.test(a)) return dwParsePrice(a);
+  }
+  return null;
+}
+// A partial price such as "16." (whole + decimal separator), "$", "." or
+// "95": only currency symbols/codes, digits and separators, at most one number.
+const DW_PRICE_FRAGMENT_RE = /^[\s\d.,$€£¥₹₩]*(?:USD|EUR|GBP|CAD|AUD)?[\s\d.,$€£¥₹₩]*$/i;
+function dwIsPriceFragment(text) {
+  const t = dwCleanPriceText(text);
+  if (!t || t.length > 48 || !DW_PRICE_FRAGMENT_RE.test(t)) return false;
+  return (t.match(/\d+/g) || []).length <= 1;
+}
+function dwSnapPriceElement(el) {
+  if (!el || el.nodeType !== 1) return el;
+  let best = el;
+  let node = el;
+  for (let depth = 0; depth < 5; depth++) {
+    const parent = node.parentElement;
+    if (!parent || /^(body|html)$/i.test(parent.tagName || "")) break;
+    const value = dwSinglePriceValue(parent.textContent);
+    if (value == null && !dwIsPriceFragment(parent.textContent)) break; // parent adds other text or more prices: stop
+    best = parent;
+    node = parent;
+  }
+  return best;
+}
+
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
     DW_HISTORY_MAX, DW_SETTINGS_DEFAULT, DW_CHECK_FREQS,
@@ -1108,7 +1153,7 @@ if (typeof module !== "undefined" && module.exports)
     dwCheckIntervalHours, dwIsDue, dwGroupItems, dwDropPercent, dwSortItems,
     dwCouponText, dwStockText, dwSanitizeCoupon,
     DW_WATCH_TYPES, DW_CONDITIONS, DW_ALERTS_MAX, DW_SES_DEFAULT,
-    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwUndoubleText, dwExtractNumber,
+    dwWatchId, dwSanitizeCondition, dwNormalizeText, dwUndoubleText, dwSinglePriceValue, dwSnapPriceElement, dwExtractNumber,
     dwAvailabilityFromText, dwInferWatchType, dwConditionText, dwEvaluateWatch,
     dwMakeAlert, dwCapAlerts, dwSesConfigured, dwSesSignRequest, dwSha256Hex, dwValidSesRegion,
     DW_ALERT_MODES, dwValidClock, dwClampPercent, dwSanitizeIgnorePatterns,
