@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.8.9] - 2026-12-28
+
+### Fixed
+
+- Copy clean link now also strips affiliate-id parameters (`affuid` — Zappos appends it to shared links — plus `aff_uid`, `affiliateid`, `affiliate_uid`, `affsub`, and sub-affiliate spellings), so a copied Zappos link carries no query string at all. Variant and product-identity parameters are still preserved.
+
 ## [0.8.8] - 2026-12-28
 
 ### Added

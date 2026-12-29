@@ -16,6 +16,16 @@ describe("dwCleanShareUrl", () => {
       "https://www.zappos.com/p/mens-nike-vomero-18-white-black-racer-blue-atomic-pink/product/10020711/color/1133637");
   });
 
+  it("Zappos affuid example: affiliate uid gone, no query left", () => {
+    assert.equal(
+      dwCleanShareUrl("https://www.zappos.com/p/mens-nike-vomero-18-white-black-racer-blue-atomic-pink/product/10020711/color/1133637?affuid=6ff3b81e02f711f28ec0ea96277386070INT"),
+      "https://www.zappos.com/p/mens-nike-vomero-18-white-black-racer-blue-atomic-pink/product/10020711/color/1133637");
+    // Sibling affiliate-id spellings, variant params untouched.
+    assert.equal(
+      dwCleanShareUrl("https://shop.example/p?color=red&size=10&aff_id=1&affiliate_id=2&aff_uid=3&subid=4&sub_id5=5&affsub=6"),
+      "https://shop.example/p?color=red&size=10");
+  });
+
   it("strips click ids, ref, affiliate and session params", () => {
     assert.equal(
       dwCleanShareUrl("https://shop.example/p/shoe?fbclid=AbC&gclid=X&msclkid=Y&ref=hp&ref_=nav&ran=123&mid=456&raneaid=1&sscid=2&sessionid=zzz&sid=qq&phpsessid=pp&utm_campaign=sale"),

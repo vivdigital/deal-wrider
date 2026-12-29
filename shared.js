@@ -498,7 +498,9 @@ const DW_TRACKING_PARAMS = new Set([
   "feature", "app", "social_share",
   // Affiliate networks (RAN/Rakuten, ShareASale, Amazon, eBay, Walmart…)
   "ran", "mid", "raneaid", "ransiteid", "ranmid", "sscid", "afftrack",
-  "affiliate", "affiliate_id", "aff_id", "affid", "partner", "partner_id",
+  "affiliate", "affiliate_id", "affiliateid", "affiliate_uid",
+  "affiliateuid", "aff_id", "affid", "affuid", "aff_uid", "affsub",
+  "aff_sub_id", "sub_affiliate_id", "subaffiliateid", "partner", "partner_id",
   "partnerid", "u1", "tag", "ascsubtag", "linkcode", "linkid", "creative",
   "creativeasin", "camp", "crid", "qid", "sr", "sprefix", "dib", "dib_tag",
   "_encoding", "keywords", "mkcid", "mkrid", "mkevt", "campid", "toolid",
