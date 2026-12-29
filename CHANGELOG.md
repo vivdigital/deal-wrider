@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 ## [0.9.0] - 2026-12-29
 
+### Fixed (Forge review)
+
+- Existing 0.8.6 page watches stay recognized in the popup when the page shows a variant that is not in the URL (no duplicate watch, no "Track" on an already tracked product).
+- Variant stock now reports "in" for a selected variant that is not sold out, so a restock of your variant can be detected (it previously only ever reported "out").
+- A promo that appears or ends while the listed price stays the same is now recorded and judged for target/drop alerts.
+- Copy clean link ignores a rel=canonical that points at a different site.
+- Competitor import only treats real ASIN shapes as ASINs, so ordinary 10-letter words are not turned into product watches.
+- README no longer lists store names.
+
 ### Added
 
 - **Template gallery.** Searchable, category-filtered template gallery in the dashboard (Shopping / Openings / Travel), five new curated templates (sneaker size restock, promo-stack price, grocery staple, hotel rate, permit opening), and import templates from an https URL (wrider.dev gallery-ready `wrider-template` JSON) as well as file.

@@ -53,6 +53,7 @@
     return dwDetectPromo(body);
   }
   function variantStockFromDom() {
+    let sawSelected = false;
     const sels = '[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], ' +
       'input[type="radio"]:checked, [class*="selected" i]';
     for (const el of document.querySelectorAll(sels)) {
@@ -62,8 +63,11 @@
         " " + (el.textContent || "")).toLowerCase();
       if (el.disabled || el.getAttribute("aria-disabled") === "true" ||
           /sold-?out|unavailable|out.of.stock|notify me/.test(hay)) return "out";
+      sawSelected = true;
     }
-    return null;
+    // A selected variant control with no sold-out marker means it is
+    // available, so an out -> in restock of *your* variant can be seen.
+    return sawSelected ? "in" : null;
   }
   function categoryFromDom(title) {
     const crumbs = [...document.querySelectorAll(

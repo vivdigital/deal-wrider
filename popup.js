@@ -57,6 +57,13 @@ function renderProduct() {
   $("not-found").hidden = has;
   if (!has) return;
   currentId = dwVariantWatchId(found.url, found.variantKey);
+  // 0.8.6 and earlier stored page watches under the plain page id. If this
+  // page already has that watch and no variant-specific one, keep using it
+  // so an upgrade never shows a tracked product as untracked or duplicates it.
+  if (!items[currentId]) {
+    const legacyId = dwIdFor(found.url);
+    if (legacyId !== currentId && items[legacyId]) currentId = legacyId;
+  }
   const existing = items[currentId];
   const currency = itemCurrency(existing || found);
   $("p-title").textContent = found.title;

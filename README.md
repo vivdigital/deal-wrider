@@ -22,9 +22,7 @@ Icons are committed in `icons/`, so a GitHub source download works:
 
 ## How it works
 
-- **Track from the page.** Structured data, store extractors (Amazon,
-  Walmart, Target, Best Buy, Macy's, eBay, Wayfair, Costco, BJ's, Kohl's,
-  Home Depot, Lowe's), meta tags — or **click the price yourself**.
+- **Track from the page.** Structured data, built-in store extractors, meta tags — or **click the price yourself**.
 - **Dashboard.** Open the full-page dashboard from the popup: cards with
   big history charts, search/filter, sorting by drop %, closest to
   target, recently checked, or deal score, and per-item controls.

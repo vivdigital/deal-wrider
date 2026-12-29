@@ -578,6 +578,10 @@ function dwCleanShareUrl(url, canonicalUrl) {
       if (/^https?:\/\//i.test(raw) || /^\/(?!\/)/.test(raw)) {
         const c = new URL(raw, original.href);
         if (/^https?:$/.test(c.protocol)) base = c;
+        // A canonical on a different site is not this product: ignore it
+        // so the copied link never points somewhere else.
+        const bare = h => h.toLowerCase().replace(/^www\./, "");
+        if (base && bare(base.hostname) !== bare(original.hostname)) base = null;
       }
     } catch { /* ignore a broken canonical */ }
   }
@@ -1641,7 +1645,7 @@ function dwVariantStockFromHtml(html, variantLabel) {
     }
     if (/\b(disabled|aria-disabled=["']true["']|sold-?out|unavailable|out-of-stock)\b/.test(attrs + " " + inner))
       return "out";
-    if (/\b(in-stock|available)\b/.test(attrs)) return "in";
+    return "in";
   }
   if (label) {
     const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1709,6 +1713,9 @@ function dwParseCsvRows(text) {
   if (row.some(v => v.trim())) rows.push(row);
   return rows;
 }
+// Amazon ASINs: B + 9 alphanumerics, or a 10-digit ISBN-10.
+const DW_ASIN_RE = /\b(B[0-9A-Z]{9}|\d{9}[\dX])\b/;
+const DW_ASIN_RE_G = /\b(B[0-9A-Z]{9}|\d{9}[\dX])\b/g;
 function dwParseCompetitorImport(text) {
   const raw = String(text || "").slice(0, 500000);
   const source = /camelcamelcamel/i.test(raw) ? "CamelCamelCamel"
@@ -1727,11 +1734,11 @@ function dwParseCompetitorImport(text) {
     if (!header && /(asin|url|title|product|price|desired|target)/.test(joined) &&
         !/https?:\/\//.test(joined)) { header = cells.map(c => c.toLowerCase()); continue; }
     const urlCell = cells.find(c => /https?:\/\//i.test(c));
-    const asinCell = cells.find(c => /\b[A-Z0-9]{10}\b/.test(c) &&
+    const asinCell = cells.find(c => DW_ASIN_RE.test(c) &&
       !/https?:/i.test(c));
     let url = urlCell ? (urlCell.match(/https?:\/\/[^\s"']+/i) || [])[0] : null;
     if (!url && asinCell) {
-      const asin = asinCell.match(/\b([A-Z0-9]{10})\b/)[1];
+      const asin = asinCell.match(DW_ASIN_RE)[1];
       url = "https://www.amazon.com/dp/" + asin;
     }
     if (!url) continue;
@@ -1756,7 +1763,7 @@ function dwParseCompetitorImport(text) {
       add({ url: dwCleanShareUrl(m[0].replace(/[.,;]+$/, "")), title: null,
         targetPrice: null, price: null, source });
     if (!drafts.length)
-      for (const m of raw.matchAll(/\b([A-Z0-9]{10})\b/g))
+      for (const m of raw.matchAll(DW_ASIN_RE_G))
         add({ url: "https://www.amazon.com/dp/" + m[1], title: null,
           targetPrice: null, price: null, source });
   }

@@ -215,17 +215,23 @@ function checkAll(onlyId, manual) {
         const prevLow = item.history.length ? Math.min(...item.history.map(h => h.price)) : null;
         const changedPrice = !prev || prev.price !== result.price;
         const stale = prev && Date.now() - prev.t > 20 * 3600 * 1000;
-        if (changedPrice || stale) {
+        const effNow = dwEffectivePrice(result.price, item.promo || item.coupon);
+        const prevEffKnown = prev
+          ? (prev.effectivePrice != null ? prev.effectivePrice
+            : dwEffectivePrice(prev.price, prevPromo || prev.coupon))
+          : null;
+        const effChanged = !!prev && effNow != null && prevEffKnown != null &&
+          Math.abs(effNow - prevEffKnown) > 0.004;
+        if (changedPrice || stale || effChanged) {
           const point = { t: Date.now(), price: result.price };
           if (result.stock) point.stock = result.stock;
           if (result.coupon) point.coupon = result.coupon;
           if (item.promo) point.promo = item.promo;
-          const effNow = dwEffectivePrice(result.price, item.promo || item.coupon);
           if (effNow != null && effNow < result.price) point.effectivePrice = effNow;
           if (item.variantStock) point.variantStock = item.variantStock;
           item.history.push(point);
           item.history = dwCapHistory(item.history);
-          if (changedPrice || (effNow != null && effNow < result.price))
+          if (changedPrice || effChanged)
             await maybeAlert(item, prev && prev.price, result.price, settings, prevLow,
               { promo: item.promo, effectivePrice: effNow,
                 prevEffectivePrice: prev ? dwEffectivePrice(prev.price, prevPromo || prev.coupon) : null,
