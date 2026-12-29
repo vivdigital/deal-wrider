@@ -98,3 +98,8 @@ Icons are committed in `icons/`, so a GitHub source download works:
 ## License
 
 Apache-2.0.
+
+
+## 0.9.0 highlights
+
+Template gallery (search/category/URL import), variant-aware stock, category-aware deal score v2, promo-aware effective price, watch-health dashboard, explainable alerts, and CamelCamelCamel/Keepa import (CSV, URLs, or ASINs).

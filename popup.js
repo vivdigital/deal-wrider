@@ -42,6 +42,9 @@ function metaLine(item, currency) {
   if (stock) bits.push(stock);
   const coupon = dwCouponText(item);
   if (coupon) bits.push("Coupon: " + coupon);
+  const eff = dwEffectivePriceText(item);
+  if (eff) bits.push(eff);
+  if (item.variantStock) bits.push("Your variant: " + (item.variantStock === "in" ? "in stock" : "out of stock"));
   const unit = dwUnitPriceText(item);
   if (unit) bits.push(unit);
   const score = dwDealScoreText(item);
@@ -59,7 +62,10 @@ function renderProduct() {
   $("p-title").textContent = found.title;
   $("p-price").textContent = dwMoney(found.price, currency);
   const preview = existing
-    ? { ...existing, stock: found.stock || existing.stock, coupon: found.coupon || existing.coupon }
+    ? { ...existing, stock: found.stock || existing.stock, coupon: found.coupon || existing.coupon,
+        promo: found.promo || existing.promo, variantStock: found.variantStock || existing.variantStock,
+        category: found.category || existing.category,
+        history: [...(existing.history || []), { t: Date.now(), price: found.price }] }
     : { ...found, history: [{ t: Date.now(), price: found.price }] };
   $("p-meta").textContent = metaLine(preview, currency);
   $("p-source").textContent = existing
@@ -196,7 +202,10 @@ function bindTabs() {
       unitCount: unitCount > 0 ? unitCount : null,
       unitLabel: $("unit-label").value.trim().slice(0, 24) || null,
       stock: found.stock || (existing && existing.stock) || null,
-      coupon: found.coupon || (existing && existing.coupon) || null
+      coupon: found.coupon || (existing && existing.coupon) || null,
+      promo: found.promo || (existing && existing.promo) || null,
+      variantStock: found.variantStock || (existing && existing.variantStock) || null,
+      category: found.category || (existing && existing.category) || null
     };
     if (existing) {
       Object.assign(existing, fields);

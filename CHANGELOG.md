@@ -3,6 +3,18 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-29
+
+### Added
+
+- **Template gallery.** Searchable, category-filtered template gallery in the dashboard (Shopping / Openings / Travel), five new curated templates (sneaker size restock, promo-stack price, grocery staple, hotel rate, permit opening), and import templates from an https URL (wrider.dev gallery-ready `wrider-template` JSON) as well as file.
+- **Variant-aware stock.** Selected size/color stock is detected where the page exposes it (selected swatch/size controls, variant sold-out text); alerts fire when *your variant* restocks, separately from whole-product stock.
+- **Deal score v2.** Category-aware scoring: category inferred from title/host/breadcrumbs, drop judged against category norms (a 20% shoe drop ≠ a 20% electronics drop), blended with the tracked-days percentile. Shown as score/100 with a plain verdict.
+- **Promo-aware effective price.** Visible promo banners near the price ("Extra 25% off with TAKE25") are detected; popup and dashboard show the effective price, history records it, and target/drop alerts judge the effective price.
+- **Watch health dashboard.** Broken-selector, bot-walled, failing, and stale watches are listed at the top of the dashboard with one-click Re-pick/Open, instead of failing silently.
+- **Alert explainability.** Every alert states why: effective price hit your target, lowest in N days tracked, your variant is back in stock, changed from X to Y.
+- **Competitor import.** Switch from CamelCamelCamel/Keepa: paste or upload a CSV export, product URLs, or Amazon ASINs. Titles and desired/target prices carry over; prices are never guessed.
+
 ## [0.8.9] - 2026-12-28
 
 ### Fixed

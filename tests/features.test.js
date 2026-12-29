@@ -39,7 +39,7 @@ describe("deal score and unit price", () => {
     history: [{ t: 1, price: 24 }, { t: 2, price: 20 }, { t: 3, price: 12 }] };
   it("scores cheaper-than share of checks", () => {
     assert.equal(dwDealScore(item), 67);
-    assert.equal(dwDealScoreText(item), "cheaper than 67% of days tracked");
+    assert.match(dwDealScoreText(item), /deal score \d+\/100/); // v2 category-aware text
     assert.equal(dwDealScore({ history: [{ t: 1, price: 5 }] }), null);
   });
   it("computes price per unit", () => {

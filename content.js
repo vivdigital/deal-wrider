@@ -41,6 +41,36 @@
     const m = body.match(/(?:clip(?:ped)?\s+(?:the\s+)?coupon[^\n]{0,60}|save\s+(?:an\s+extra\s+)?(?:\$[\d.,]+|\d+(?:\.\d+)?%)[^\n]{0,40}coupon[^\n]{0,20})/i);
     return m ? dwParseCouponText(m[0]) : null;
   }
+  function promoFromDom() {
+    const els = document.querySelectorAll(
+      "[class*='promo' i], [class*='coupon' i], [data-testid*='promo' i], [id*='promo' i]");
+    for (const el of els) {
+      if (!isVisibleEl(el)) continue;
+      const promo = dwParsePromoText(el.innerText || el.textContent || "");
+      if (promo && (promo.percent || promo.amount)) return promo;
+    }
+    const body = (document.body && document.body.innerText || "").slice(0, 30000);
+    return dwDetectPromo(body);
+  }
+  function variantStockFromDom() {
+    const sels = '[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], ' +
+      'input[type="radio"]:checked, [class*="selected" i]';
+    for (const el of document.querySelectorAll(sels)) {
+      const group = el.closest && el.closest('[class*="color" i],[class*="size" i],[class*="variant" i],[class*="swatch" i]');
+      if (!group) continue;
+      const hay = ((el.className || "") + " " + (el.getAttribute("aria-label") || "") +
+        " " + (el.textContent || "")).toLowerCase();
+      if (el.disabled || el.getAttribute("aria-disabled") === "true" ||
+          /sold-?out|unavailable|out.of.stock|notify me/.test(hay)) return "out";
+    }
+    return null;
+  }
+  function categoryFromDom(title) {
+    const crumbs = [...document.querySelectorAll(
+      '[class*="breadcrumb" i] a, [aria-label*="breadcrumb" i] a, nav[aria-label*="breadcrumb" i]')]
+      .map(el => el.textContent.trim()).filter(Boolean);
+    return dwInferCategory(title || document.title, location.hostname, crumbs);
+  }
   function fromJsonLd() {
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
       try {
@@ -284,6 +314,9 @@
       variantKey: found.variantKey || (variant && variant.key) || null,
       stock: found.stock || stockFromDom(),
       coupon: found.coupon || couponFromDom(adapterForHost()),
+      promo: found.promo || promoFromDom(),
+      variantStock: found.variantStock || variantStockFromDom(),
+      category: found.category || categoryFromDom(title),
       url: location.href, host: location.hostname,
       canonicalUrl: canonicalUrl()
     };
@@ -388,7 +421,9 @@
         type: "dw-picked-price",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
           canonicalUrl: canonicalUrl(),
-          selector, contextTitle, price, stock, coupon }
+          selector, contextTitle, price, stock, coupon,
+          promo: promoFromDom(), variantStock: variantStockFromDom(),
+          category: categoryFromDom() }
       }).then(res => {
         if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
         const done = res.existing
@@ -513,6 +548,8 @@
           availability: obs.availability, disabled: obs.disabled, tag: obs.tag,
           url: location.href, host: location.hostname,
           stock: stockFromDom(), coupon: couponFromDom(adapterForHost()),
+          promo: promoFromDom(), variantStock: variantStockFromDom(),
+          category: categoryFromDom(),
           source: "your picked element"
         });
       } catch { sendResponse(null); }

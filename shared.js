@@ -109,6 +109,8 @@ function dwDealScore(item) {
   return stats && stats.points > 1 ? stats.cheaperThan : null;
 }
 function dwDealScoreText(item) {
+  const v2 = dwDealScoreV2(item);
+  if (v2) return v2.text;
   const score = dwDealScore(item);
   return score == null ? null : `cheaper than ${score}% of days tracked`;
 }
@@ -252,26 +254,43 @@ function dwStockText(item) {
   if (!item || !item.stock) return null;
   return item.stock === "out" ? "Out of stock" : item.stock === "in" ? "In stock" : null;
 }
-function dwAlertReasons(item, prevPrice, price, settings, prevLow) {
+function dwAlertReasons(item, prevPrice, price, settings, prevLow, opts) {
   const reasons = [];
   const currency = item && item.currency;
-  if (item.targetPrice && price <= item.targetPrice &&
-      (prevPrice == null || prevPrice > item.targetPrice))
-    reasons.push(`hit your target of ${dwMoney(item.targetPrice, currency)}`);
-  if (prevPrice && price < prevPrice) {
-    const drop = Math.round(100 * (prevPrice - price) / prevPrice);
+  const o = opts || {};
+  const effective = isFinite(o.effectivePrice) ? Number(o.effectivePrice) : null;
+  const prevEffective = isFinite(o.prevEffectivePrice) ? Number(o.prevEffectivePrice) : null;
+  const judge = effective != null ? effective : price;
+  const prevJudge = prevEffective != null ? prevEffective : prevPrice;
+  if (item.targetPrice && judge <= item.targetPrice &&
+      (prevJudge == null || prevJudge > item.targetPrice))
+    reasons.push(effective != null && effective < price
+      ? `effective price ${dwMoney(effective, currency)} hit your target of ${dwMoney(item.targetPrice, currency)}`
+      : `hit your target of ${dwMoney(item.targetPrice, currency)}`);
+  if (prevJudge && judge < prevJudge) {
+    const drop = Math.round(100 * (prevJudge - judge) / prevJudge);
     const floor = Math.max(settings.dropPercent || 0,
       isFinite(item.minChangePercent) ? item.minChangePercent : 0,
       isFinite(item.tolerancePercent) ? item.tolerancePercent : 0);
     if (drop >= floor && drop > (isFinite(item.tolerancePercent) ? item.tolerancePercent : 0))
-      reasons.push(`dropped ${drop}% from ${dwMoney(prevPrice, currency)}`);
+      reasons.push(`dropped ${drop}% from ${dwMoney(prevJudge, currency)}`);
   }
-  const lowDrop = prevPrice ? Math.round(100 * (prevPrice - price) / prevPrice) : null;
+  const lowDrop = prevJudge ? Math.round(100 * (prevJudge - judge) / prevJudge) : null;
   const noiseFloor = Math.max(isFinite(item.minChangePercent) ? item.minChangePercent : 0,
     isFinite(item.tolerancePercent) ? item.tolerancePercent : 0);
-  if (prevLow != null && price < prevLow && (item.history || []).length > 2 &&
-      (lowDrop == null || noiseFloor === 0 || lowDrop >= noiseFloor))
-    reasons.push("new tracked low");
+  if (prevLow != null && judge < prevLow && (item.history || []).length > 2 &&
+      (lowDrop == null || noiseFloor === 0 || lowDrop >= noiseFloor)) {
+    const hist = (item.history || []).filter(h => isFinite(h.t));
+    const days = hist.length > 1
+      ? Math.max(1, Math.round((Date.now() - hist[0].t) / 86400000)) : null;
+    reasons.push(days && days > 1 ? `lowest in ${days} days tracked` : "new tracked low");
+  }
+  if (effective != null && effective < price && o.promo &&
+      (prevEffective == null || effective < prevEffective) &&
+      !reasons.some(r => /effective price/.test(r)))
+    reasons.push(`promo ${dwPromoText({ promo: o.promo, currency }) || "applied"} brings it to ${dwMoney(effective, currency)}`);
+  if (o.prevVariantStock === "out" && o.variantStock === "in")
+    reasons.push(`your variant${item.variant ? " (" + item.variant + ")" : ""} is back in stock`);
   return reasons;
 }
 function dwSanitizeSettings(raw) {
@@ -313,11 +332,17 @@ function dwSanitizeItems(raw) {
             if (h.stock === "in" || h.stock === "out") point.stock = h.stock;
             const coupon = dwSanitizeCoupon(h.coupon);
             if (coupon) point.coupon = coupon;
+            const promo = dwSanitizePromo(h.promo);
+            if (promo) point.promo = promo;
+            if (isFinite(h.effectivePrice) && h.effectivePrice > 0)
+              point.effectivePrice = Number(h.effectivePrice);
+            if (h.variantStock === "in" || h.variantStock === "out")
+              point.variantStock = h.variantStock;
             return point;
           })
       : []);
     const watchType = DW_WATCH_TYPES.includes(it.watchType) ? it.watchType : "price";
-    if (!history.length && watchType === "price") continue;
+    if (!history.length && watchType === "price" && !it.importedFrom) continue;
     let host = typeof it.host === "string" && it.host.trim() ? it.host.trim().slice(0, 253) : "";
     if (!host) { try { host = new URL(url).hostname; } catch { continue; } }
     const id = typeof it.id === "string" && it.id.startsWith(dwIdFor(url) + "#dw:") ? it.id.slice(0, 600) : dwIdFor(url);
@@ -340,7 +365,13 @@ function dwSanitizeItems(raw) {
       lastChecked: isFinite(it.lastChecked) ? Number(it.lastChecked) : (history.length ? history[history.length - 1].t : 0),
       lastError: typeof it.lastError === "string" ? it.lastError : null,
       stock: it.stock === "in" || it.stock === "out" ? it.stock : null,
+      variantStock: it.variantStock === "in" || it.variantStock === "out" ? it.variantStock : null,
       coupon: dwSanitizeCoupon(it.coupon),
+      promo: dwSanitizePromo(it.promo),
+      category: typeof it.category === "string" && it.category.trim()
+        ? it.category.trim().slice(0, 60) : null,
+      importedFrom: typeof it.importedFrom === "string" && it.importedFrom.trim()
+        ? it.importedFrom.trim().slice(0, 40) : null,
       checkFreq: ["turbo", "hot", "normal", "sleepy"].includes(it.checkFreq) ? it.checkFreq : "normal",
       watchType,
       condition: dwSanitizeCondition(it.condition, watchType),
@@ -642,6 +673,9 @@ function dwMergeExtraction(structured, dom) {
     currency: dom.currency || structured.currency || "USD",
     stock: dom.stock || structured.stock || null,
     coupon: dom.coupon || structured.coupon || null,
+    promo: dom.promo || structured.promo || null,
+    variantStock: dom.variantStock || structured.variantStock || null,
+    category: dom.category || structured.category || null,
     source: "page (selected variant)" };
 }
 // Visible price in fetched HTML: a price-looking element's text, excluding
@@ -703,7 +737,10 @@ function dwExtractDetailsFromHtml(html, host) {
     price: domPrice || structuredPrice,
     source: domPrice ? "page (selected variant)" : (structuredPrice ? "structured data" : null),
     stock: dwDetectStock(html),
-    coupon: dwDetectCoupon(html)
+    coupon: dwDetectCoupon(html),
+    promo: dwDetectPromo(html),
+    variantStock: dwVariantStockFromHtml(html),
+    category: dwInferCategory("", "", dwBreadcrumbsFromHtml(html))
   };
 }
 
@@ -858,14 +895,14 @@ function dwEvaluateWatch(item, observation) {
       break;
     case "available":
       if (avail === "in" && prevAvail !== "in") {
-        alert = true; reason = "now available";
+        alert = true; reason = item.variant ? `your variant (${item.variant}) is now available` : "now available — it was unavailable at the last check";
       }
       break;
     default: // change
       const numericOnly = item.watchType === "number" || item.watchType === "price";
       if (changed && !(valueChanged && magnitude > 0 && pctMove != null &&
           pctMove < magnitude && (numericOnly || !textChanged))) {
-        alert = true; reason = "changed";
+        alert = true; reason = `changed: "${prevSnapshot.slice(0, 60)}" → "${snapshot.slice(0, 60)}"`;
       }
   }
   // Double-check confirmation: first sighting is held as pending; the same
@@ -1052,6 +1089,8 @@ function dwWatchHealth(item, settings, now) {
     return { status: "paused", label: "Vacation mode", nextCheckAt };
   const streak = item && isFinite(item.failStreak) ? item.failStreak : 0;
   const err = String((item && item.lastError) || "");
+  if (/bot check|captcha|verify you are human|robot|HTTP (403|429)/i.test(err))
+    return { status: "botwalled", label: "Bot-walled — site is blocking checks; open it once, then re-check", nextCheckAt };
   if (streak >= 2 && /element not found|re-pick/i.test(err))
     return { status: "broken", label: "Selector broken — re-pick element", nextCheckAt };
   if (streak >= 3)
@@ -1249,7 +1288,37 @@ const DW_TEMPLATES = [
     checkFreq: "turbo", confirmChange: true,
     hostHint: "", suggestedUrl: "",
     pickPrompt: "Open the booking page, then click the availability / next-opening text.",
-    example: "A restaurant table, a passport appointment, a tee time." }
+    example: "A restaurant table, a passport appointment, a tee time." },
+  { id: "sneaker-variant-restock", name: "Sneaker size restock", icon: "👟",
+    description: "Alert when your size/colorway is back, not just any size.",
+    watchType: "stock", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Select your size/color first, then click the sold-out or availability text.",
+    example: "Vomero size 11 in the limited colorway.", category: "Shopping", tags: ["variant", "size", "restock"] },
+  { id: "promo-stack", name: "Promo-stack price", icon: "🏷️",
+    description: "Watch the effective price after visible promo codes/coupons.",
+    watchType: "price", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product, then click its price. Promo banners near it are factored in.",
+    example: "Extra 25% off with a code on top of the sale price.", category: "Shopping", tags: ["promo", "coupon", "effective price"] },
+  { id: "grocery-staple", name: "Grocery staple", icon: "🧺",
+    description: "Track a repeat buy and its price per unit.",
+    watchType: "price", condition: { kind: "below", value: null },
+    checkFreq: "sleepy", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product, then click its price; set units in pack on the dashboard.",
+    example: "Coffee, diapers, paper towels.", category: "Shopping", tags: ["grocery", "unit price"] },
+  { id: "hotel-rate", name: "Hotel rate", icon: "🏨",
+    description: "Watch a nightly rate for your dates.",
+    watchType: "number", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: true, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Search your dates, then click the nightly rate.",
+    example: "Orlando hotel under $120/night.", category: "Travel", tags: ["hotel", "fare"] },
+  { id: "permit-opening", name: "Permit / registration opening", icon: "📋",
+    description: "Catch a registration, permit, or enrollment opening.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the page, then click the registration status text.",
+    example: "Camp registration, a permit window, class enrollment.", category: "Openings", tags: ["registration", "lottery"] }
 ];
 function dwSanitizeTemplate(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -1271,7 +1340,11 @@ function dwSanitizeTemplate(raw) {
       ? raw.suggestedUrl.slice(0, 500) : "",
     pickPrompt: typeof raw.pickPrompt === "string" ? raw.pickPrompt.slice(0, 300)
       : "Click the element you want to watch.",
-    example: typeof raw.example === "string" ? raw.example.slice(0, 240) : ""
+    example: typeof raw.example === "string" ? raw.example.slice(0, 240) : "",
+    category: typeof raw.category === "string" && raw.category.trim()
+      ? raw.category.trim().slice(0, 40) : "General",
+    tags: Array.isArray(raw.tags)
+      ? raw.tags.map(t => String(t).trim().slice(0, 30)).filter(Boolean).slice(0, 8) : []
   };
 }
 function dwTemplateById(id, custom) {
@@ -1403,6 +1476,324 @@ function dwSnapPriceElement(el) {
   return best;
 }
 
+// ---- 0.9.0: promo effective price, deal score v2, variant stock,
+// health summary, template gallery, competitor import ---------------------
+function dwSanitizePromo(raw) {
+  if (!raw) return null;
+  if (typeof raw === "string") return dwParsePromoText(raw);
+  if (typeof raw === "object") {
+    const parsed = dwParsePromoText(raw.text || "");
+    if (!parsed && !(raw.percent > 0) && !(raw.amount > 0)) return null;
+    return {
+      text: String(raw.text || (parsed && parsed.text) || "").slice(0, 160),
+      percent: isFinite(raw.percent) && raw.percent > 0 && raw.percent < 100
+        ? Number(raw.percent) : (parsed ? parsed.percent : null),
+      amount: isFinite(raw.amount) && raw.amount > 0 ? Number(raw.amount)
+        : (parsed ? parsed.amount : null),
+      code: typeof raw.code === "string" && /^[A-Za-z0-9_-]{3,24}$/.test(raw.code)
+        ? raw.code : (parsed ? parsed.code : null)
+    };
+  }
+  return null;
+}
+function dwParsePromoText(raw) {
+  const text = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (!text) return null;
+  const pct = text.match(/(?:extra\s+|additional\s+|save\s+(?:an\s+extra\s+)?)?(\d+(?:\.\d+)?)\s*%\s*off/i) ||
+    text.match(/(\d+(?:\.\d+)?)\s*%\s*(?:coupon|promo|discount)/i);
+  const amt = text.match(/(?:extra\s+|save\s+(?:an\s+extra\s+)?)\$\s*([\d.,]+)\s*(?:off|coupon|promo)?/i);
+  const codeM = text.match(/\b(?:with|use|code|promo(?:\s+code)?)\s*:?\s*([A-Z][A-Z0-9_-]{2,23})\b/) ||
+    text.match(/\b([A-Z]{2,}[0-9]{1,4})\b/);
+  const percent = pct ? Number(pct[1]) : null;
+  const amount = amt ? dwParsePrice(amt[1]) : null;
+  if (!percent && !amount) return null;
+  if (percent != null && !(percent > 0 && percent < 100)) return null;
+  // Reject unrelated percents (ratings, "30% off list" is the sale itself is
+  // handled by callers preferring extra/code promos; financing APR etc.)
+  if (/\b(apr|financing|interest|rating|reviews?|sold|claimed)\b/i.test(text) &&
+      !/\b(code|coupon|promo|extra)\b/i.test(text)) return null;
+  return { text, percent, amount,
+    code: codeM && !/^(OFF|THE|AND|FOR|WITH|SAVE|EXTRA)$/i.test(codeM[1]) ? codeM[1] : null };
+}
+function dwDetectPromo(html) {
+  if (!html || typeof html !== "string") return null;
+  const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/\s+/g, " ");
+  const patterns = [
+    /extra\s+\d+(?:\.\d+)?\s*%\s*off[^.]{0,80}/i,
+    /additional\s+\d+(?:\.\d+)?\s*%\s*off[^.]{0,80}/i,
+    /save\s+(?:an\s+extra\s+)?(?:\d+(?:\.\d+)?\s*%|\$[\d.,]+)[^.]{0,80}?(?:with|use|code|coupon|promo)[^.]{0,40}/i,
+    /\d+(?:\.\d+)?\s*%\s*off\s+(?:with|using)\s+(?:code\s+)?[A-Z0-9_-]{3,24}/i,
+    /use\s+code\s+[A-Z0-9_-]{3,24}[^.]{0,60}/i,
+    /promo(?:\s+code)?\s*:?\s*[A-Z0-9_-]{3,24}[^.]{0,60}/i
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (!m) continue;
+    const promo = dwParsePromoText(m[0]);
+    if (promo && (promo.percent || promo.amount)) return promo;
+  }
+  return null;
+}
+function dwEffectivePrice(price, promoOrCoupon) {
+  if (!(price > 0)) return null;
+  const p = dwSanitizePromo(promoOrCoupon) || dwSanitizeCoupon(promoOrCoupon);
+  if (!p) return price;
+  let eff = price;
+  if (p.percent > 0 && p.percent < 100) eff = price * (1 - p.percent / 100);
+  else if (p.amount > 0) eff = price - p.amount;
+  return Math.max(0.01, Math.round(eff * 100) / 100);
+}
+function dwPromoText(item) {
+  const p = item && dwSanitizePromo(item.promo);
+  if (!p) return null;
+  const bits = [];
+  if (p.percent) bits.push(`extra ${p.percent}% off`);
+  else if (p.amount) bits.push(`extra ${dwMoney(p.amount, item.currency)} off`);
+  if (p.code) bits.push(`code ${p.code}`);
+  return bits.join(" · ") || p.text || null;
+}
+function dwEffectivePriceText(item) {
+  const stats = dwStats(item || {});
+  if (!stats) return null;
+  const eff = dwEffectivePrice(stats.current, (item && (item.promo || item.coupon)));
+  if (eff == null || eff >= stats.current) return null;
+  return `${dwMoney(eff, item.currency)} effective (${dwPromoText(item) || dwCouponText(item) || "promo"})`;
+}
+// Category-aware deal score. Norms: typical good/great drop % vs average.
+const DW_CATEGORY_NORMS = {
+  shoes: { good: 20, great: 35, label: "shoes" },
+  apparel: { good: 25, great: 45, label: "apparel" },
+  electronics: { good: 10, great: 20, label: "electronics" },
+  tv: { good: 15, great: 30, label: "TVs" },
+  appliances: { good: 15, great: 30, label: "appliances" },
+  furniture: { good: 20, great: 40, label: "furniture" },
+  grocery: { good: 10, great: 20, label: "grocery" },
+  toys: { good: 20, great: 40, label: "toys" },
+  tickets: { good: 10, great: 25, label: "tickets" },
+  travel: { good: 10, great: 25, label: "travel" },
+  beauty: { good: 15, great: 30, label: "beauty" },
+  general: { good: 15, great: 30, label: "general" }
+};
+function dwInferCategory(title, host, breadcrumbs) {
+  const hay = [title, host, Array.isArray(breadcrumbs) ? breadcrumbs.join(" ") : breadcrumbs]
+    .filter(Boolean).join(" ").toLowerCase();
+  if (!hay.trim()) return null;
+  const rules = [
+    ["shoes", /\b(shoes?|sneakers?|running|vomero|boots?|sandals?|footwear)\b/],
+    ["tv", /\b(tv|television|oled|qled)\b/],
+    ["electronics", /\b(laptop|phone|iphone|tablet|headphones?|earbuds?|console|monitor|camera|ssd|gpu|computer)\b/],
+    ["appliances", /\b(refrigerator|washer|dryer|dishwasher|oven|microwave|air fryer|vacuum)\b/],
+    ["furniture", /\b(sofa|couch|recliner|chair|desk|mattress|table|dresser)\b/],
+    ["grocery", /\b(coffee|diapers?|paper towels?|detergent|snack|cereal|grocery)\b/],
+    ["toys", /\b(lego|toy|doll|action figure|board game)\b/],
+    ["tickets", /\b(tickets?|broadway|lottery|concert|theatre|theater|opera)\b/],
+    ["travel", /\b(flight|fare|hotel|airline|united\.com)\b/],
+    ["beauty", /\b(mascara|lipstick|skincare|perfume|cologne|makeup)\b/],
+    ["apparel", /\b(shirt|hoodie|jacket|dress|pants|jeans|clothing|apparel)\b/]
+  ];
+  for (const [cat, re] of rules) if (re.test(hay)) return cat;
+  return "general";
+}
+function dwBreadcrumbsFromHtml(html) {
+  if (!html || typeof html !== "string") return [];
+  const out = [];
+  for (const m of html.matchAll(/"BreadcrumbList"[\s\S]{0,4000}?"itemListElement"\s*:\s*\[([\s\S]{0,3000}?)\]/gi)) {
+    for (const n of m[1].matchAll(/"name"\s*:\s*"([^"]{1,80})"/g)) out.push(n[1]);
+  }
+  const nav = html.match(/<(?:nav|ol|ul)[^>]*(?:breadcrumb|crumb)[^>]*>([\s\S]{0,2000}?)<\/(?:nav|ol|ul)>/i);
+  if (nav) out.push(nav[1].replace(/<[^>]+>/g, " "));
+  return out.slice(0, 12);
+}
+function dwDealScoreV2(item) {
+  const stats = dwStats(item || {});
+  if (!stats || stats.points < 2) return null;
+  const category = (item && item.category && DW_CATEGORY_NORMS[item.category])
+    ? item.category : dwInferCategory(item && item.title, item && item.host) || "general";
+  const norms = DW_CATEGORY_NORMS[category] || DW_CATEGORY_NORMS.general;
+  const eff = dwEffectivePrice(stats.current, item && (item.promo || item.coupon));
+  const current = eff != null ? eff : stats.current;
+  const dropVsAvg = stats.avg > 0 ? Math.round(100 * (stats.avg - current) / stats.avg) : 0;
+  // Blend: percentile of tracked days (v1) + category-normalized drop.
+  const catScore = Math.max(0, Math.min(100,
+    Math.round(50 + 50 * dropVsAvg / Math.max(1, norms.great))));
+  const score = Math.round(0.55 * stats.cheaperThan + 0.45 * catScore);
+  const verdict = dropVsAvg >= norms.great ? "great for " + norms.label
+    : dropVsAvg >= norms.good ? "good for " + norms.label
+    : dropVsAvg > 0 ? "below average" : "not a deal yet";
+  return { score, category, dropVsAvg, verdict,
+    text: `deal score ${score}/100 · ${verdict} (${dropVsAvg}% vs tracked avg)` };
+}
+// Variant stock from fetched HTML: selected option disabled/sold-out,
+// JSON-LD offer matching variant, or explicit variant sold-out text.
+function dwVariantStockFromHtml(html, variantLabel) {
+  if (!html || typeof html !== "string") return null;
+  const label = String(variantLabel || "").trim().toLowerCase();
+  // Selected size/color control marked unavailable.
+  const selRe = /<(button|option|li|div|span|input|label)\b([^>]*(?:aria-selected=["']true["']|aria-checked=["']true["']|checked|class=["'][^"']*\bselected\b[^"']*["'])[^>]*)>([\s\S]{0,200}?)<\/\1>/gi;
+  for (const m of html.matchAll(selRe)) {
+    const attrs = m[2].toLowerCase();
+    const inner = m[3].replace(/<[^>]+>/g, " ").toLowerCase();
+    if (label && !inner.includes(label.split("·")[0].trim()) && !attrs.includes(label.split("·")[0].trim())) {
+      // still consider: selected control is the variant by definition
+    }
+    if (/\b(disabled|aria-disabled=["']true["']|sold-?out|unavailable|out-of-stock)\b/.test(attrs + " " + inner))
+      return "out";
+    if (/\b(in-stock|available)\b/.test(attrs)) return "in";
+  }
+  if (label) {
+    const esc = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const near = new RegExp(esc + "[^<]{0,120}?(sold out|out of stock|unavailable|notify me)", "i");
+    if (near.test(html.replace(/<[^>]+>/g, " "))) return "out";
+  }
+  return null;
+}
+function dwHealthSummary(items, settings, now) {
+  const list = Array.isArray(items) ? items : Object.values(items || {});
+  const groups = { broken: [], botwalled: [], failing: [], stale: [], paused: [], ok: [] };
+  for (const item of list) {
+    const h = dwWatchHealth(item, settings, now);
+    (groups[h.status] || groups.failing).push({ item, health: h });
+  }
+  const needsAttention = [...groups.broken, ...groups.botwalled, ...groups.failing, ...groups.stale];
+  return { groups, needsAttention,
+    counts: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length])) };
+}
+// Template gallery: search + category filter over built-in + custom.
+function dwTemplateGallery(custom, query, category) {
+  const q = String(query || "").trim().toLowerCase();
+  const cat = String(category || "").trim().toLowerCase();
+  return dwAllTemplates(custom).filter(t => {
+    const tCat = (t.category || dwTemplateCategory(t)).toLowerCase();
+    if (cat && cat !== "all" && tCat !== cat) return false;
+    if (!q) return true;
+    const hay = [t.name, t.description, t.example, tCat, ...(t.tags || [])]
+      .join(" ").toLowerCase();
+    return q.split(/\s+/).every(w => hay.includes(w));
+  });
+}
+function dwTemplateCategory(t) {
+  if (t && t.category) return t.category;
+  const id = (t && t.id) || "";
+  if (/lottery|rush|ticket|appointment|permit/.test(id)) return "Openings";
+  if (/fare|hotel/.test(id)) return "Travel";
+  return "Shopping";
+}
+function dwTemplateCategories(custom) {
+  return [...new Set(dwAllTemplates(custom).map(t => t.category || dwTemplateCategory(t)))].sort();
+}
+// Competitor import: CamelCamelCamel / Keepa exports (CSV), pasted URLs,
+// or ASIN lists. Returns watch drafts; never guesses a price.
+function dwParseCsvRows(text) {
+  const rows = [];
+  let row = [], cell = "", quoted = false;
+  const s = String(text || "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some(v => v.trim())) rows.push(row);
+      row = [];
+    } else cell += c;
+  }
+  row.push(cell);
+  if (row.some(v => v.trim())) rows.push(row);
+  return rows;
+}
+function dwParseCompetitorImport(text) {
+  const raw = String(text || "").slice(0, 500000);
+  const source = /camelcamelcamel/i.test(raw) ? "CamelCamelCamel"
+    : /keepa/i.test(raw) ? "Keepa" : "import";
+  const drafts = [];
+  const seen = new Set();
+  const add = d => {
+    if (!d || !d.url || seen.has(d.url)) return;
+    seen.add(d.url); drafts.push(d);
+  };
+  const rows = dwParseCsvRows(raw);
+  let header = null;
+  for (const row of rows) {
+    const cells = row.map(c => c.trim());
+    const joined = cells.join(" ").toLowerCase();
+    if (!header && /(asin|url|title|product|price|desired|target)/.test(joined) &&
+        !/https?:\/\//.test(joined)) { header = cells.map(c => c.toLowerCase()); continue; }
+    const urlCell = cells.find(c => /https?:\/\//i.test(c));
+    const asinCell = cells.find(c => /\b[A-Z0-9]{10}\b/.test(c) &&
+      !/https?:/i.test(c));
+    let url = urlCell ? (urlCell.match(/https?:\/\/[^\s"']+/i) || [])[0] : null;
+    if (!url && asinCell) {
+      const asin = asinCell.match(/\b([A-Z0-9]{10})\b/)[1];
+      url = "https://www.amazon.com/dp/" + asin;
+    }
+    if (!url) continue;
+    let title = null, targetPrice = null, price = null;
+    cells.forEach((c, i) => {
+      const h = header ? header[i] || "" : "";
+      if (/title|product|name/.test(h) && c && !/https?:/i.test(c)) title = c.slice(0, 300);
+      else if (/desired|target|alert/.test(h)) targetPrice = dwParsePrice(c) || targetPrice;
+      else if (/current|price/.test(h)) price = dwParsePrice(c) || price;
+    });
+    if (!title) {
+      const longest = cells.filter(c => c && !/https?:/i.test(c) &&
+        !/^\$?[\d.,]+$/.test(c) && !/^[A-Z0-9]{10}$/.test(c))
+        .sort((a, b) => b.length - a.length)[0];
+      if (longest && longest.length > 8) title = longest.slice(0, 300);
+    }
+    add({ url: dwCleanShareUrl(url), title, targetPrice, price, source });
+  }
+  // Pasted bare URLs / ASINs (not CSV).
+  if (!drafts.length) {
+    for (const m of raw.matchAll(/https?:\/\/[^\s"'<>\]]+/gi))
+      add({ url: dwCleanShareUrl(m[0].replace(/[.,;]+$/, "")), title: null,
+        targetPrice: null, price: null, source });
+    if (!drafts.length)
+      for (const m of raw.matchAll(/\b([A-Z0-9]{10})\b/g))
+        add({ url: "https://www.amazon.com/dp/" + m[1], title: null,
+          targetPrice: null, price: null, source });
+  }
+  return { source, drafts: drafts.slice(0, 500) };
+}
+function dwCompetitorImportItems(text, now) {
+  const { source, drafts } = dwParseCompetitorImport(text);
+  const at = isFinite(now) ? now : Date.now();
+  const items = {};
+  for (const d of drafts) {
+    let host = "";
+    try { host = new URL(d.url).hostname; } catch { continue; }
+    const id = dwIdFor(d.url);
+    if (items[id]) continue;
+    items[id] = {
+      id, url: d.url, host,
+      title: d.title || d.url,
+      image: null, currency: "USD", selector: null, contextTitle: null,
+      variant: null, canonicalUrl: null,
+      targetPrice: d.targetPrice || (d.price ? Math.floor(d.price * 0.9 * 100) / 100 : null),
+      addedAt: at, lastChecked: 0, lastError: null,
+      stock: null, variantStock: null, coupon: null, promo: null,
+      category: dwInferCategory(d.title || "", host),
+      importedFrom: source,
+      checkFreq: "normal", watchType: "price",
+      condition: { kind: "below", value: null }, snapshot: null, value: null,
+      confirmChange: false, pendingSnapshot: null, elementTag: null,
+      unitCount: null, unitLabel: null, group: null, paused: false,
+      ignorePatterns: [], tolerancePercent: null, minChangePercent: null,
+      failStreak: 0, lastCheckMs: null, lastMethod: null, lastSuccessAt: null,
+      templateId: null,
+      history: d.price ? [{ t: at, price: d.price }] : []
+    };
+  }
+  return { source, items, count: Object.keys(items).length };
+}
+
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
     DW_HISTORY_MAX, DW_SETTINGS_DEFAULT, DW_CHECK_FREQS,
@@ -1425,5 +1816,11 @@ if (typeof module !== "undefined" && module.exports)
     dwShouldDeliverNow, dwDigestSummary, dwBulkApply, dwDashboardStats,
     dwExtractElementFromHtml, DW_TEMPLATES, dwSanitizeTemplate, dwTemplateById,
     dwAllTemplates, dwApplyTemplate, dwTemplateFromItem, dwTemplateBundle,
-    dwParseTemplateBundle, dwExportBundle, dwParseImportBundle
+    dwParseTemplateBundle, dwExportBundle, dwParseImportBundle,
+    dwSanitizePromo, dwParsePromoText, dwDetectPromo, dwEffectivePrice,
+    dwPromoText, dwEffectivePriceText, DW_CATEGORY_NORMS, dwInferCategory,
+    dwBreadcrumbsFromHtml, dwDealScoreV2, dwVariantStockFromHtml,
+    dwHealthSummary, dwTemplateGallery, dwTemplateCategory,
+    dwTemplateCategories, dwParseCsvRows, dwParseCompetitorImport,
+    dwCompetitorImportItems
   };

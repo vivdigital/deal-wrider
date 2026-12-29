@@ -8,7 +8,7 @@ async function init() {
   alerts = await dwLoadAlerts();
   settings = await dwLoadSettings();
   customTemplates = await dwLoadCustomTemplates();
-  bindBulk(); bindTemplatesIo(); bindKeyboard();
+  bindBulk(); bindTemplatesIo(); bindKeyboard(); bindGallery(); bindCompetitorImport();
   $("vacation").onclick = async () => {
     settings = await dwLoadSettings();
     settings.vacationMode = !settings.vacationMode;
@@ -143,17 +143,106 @@ function renderStats() {
   vac.classList.toggle("active", !!(settings && settings.vacationMode));
   vac.textContent = settings && settings.vacationMode ? "Vacation mode: ON" : "Vacation mode";
 }
+function bindGallery() {
+  const cat = $("template-category");
+  const fill = () => {
+    const cur = cat.value || "all";
+    cat.replaceChildren();
+    for (const name of ["all", ...dwTemplateCategories(customTemplates)]) {
+      const opt = document.createElement("option");
+      opt.value = name; opt.textContent = name === "all" ? "All categories" : name;
+      opt.selected = name === cur; cat.appendChild(opt);
+    }
+  };
+  fill();
+  $("template-search").oninput = renderTemplates;
+  cat.onchange = renderTemplates;
+  $("import-templates-url").onclick = async () => {
+    const url = $("template-url").value.trim();
+    if (!/^https:\/\//i.test(url)) { ioStatus("Template import URL must be https.", true); return; }
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const incoming = dwParseTemplateBundle(await res.json());
+      if (!incoming.length) throw new Error("none");
+      const merged = [...customTemplates];
+      for (const t of incoming) if (!dwTemplateById(t.id, merged)) merged.push(t);
+      customTemplates = await dwSaveCustomTemplates(merged);
+      fill(); renderTemplates();
+      ioStatus(`Imported ${incoming.length} template(s) from URL.`);
+    } catch { ioStatus("Could not import templates from that URL — expected wrider-template JSON.", true); }
+  };
+}
+function bindCompetitorImport() {
+  const status = (t, err) => { const el = $("competitor-status");
+    el.textContent = t || ""; el.style.color = err ? "#f87171" : "#4ade80"; };
+  const run = async text => {
+    const result = dwCompetitorImportItems(text);
+    if (!result.count) { status("No product URLs or ASINs found in that import.", true); return; }
+    items = await dwLoadItems();
+    let added = 0;
+    for (const [id, item] of Object.entries(result.items))
+      if (!items[id]) { items[id] = item; added++; }
+    await dwSaveItems(items); items = await dwLoadItems(); render();
+    status(`Imported ${added} new watch(es) from ${result.source}` +
+      (added < result.count ? ` (${result.count - added} already tracked)` : "") + ".");
+  };
+  $("competitor-import-btn").onclick = () => run($("competitor-text").value);
+  $("competitor-file-btn").onclick = () => $("competitor-file").click();
+  $("competitor-file").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (f) run(await f.text());
+  };
+}
+function renderHealth() {
+  const summary = dwHealthSummary(items, settings);
+  const section = $("health"), list = $("health-list");
+  section.hidden = !summary.needsAttention.length;
+  $("health-summary").textContent = summary.needsAttention.length
+    ? `(${summary.needsAttention.length} need attention · ${summary.counts.ok} healthy)` : "";
+  list.replaceChildren();
+  for (const { item, health } of summary.needsAttention) {
+    const li = document.createElement("li");
+    li.textContent = `${item.title.slice(0, 70)} — ${health.label} `;
+    const repick = document.createElement("button");
+    repick.textContent = "Re-pick";
+    repick.setAttribute("aria-label", "Re-pick element for " + item.title);
+    repick.onclick = async () => {
+      const tab = await chrome.tabs.create({ url: item.url });
+      const preset = { repickId: item.id, name: "Re-pick", watchType: item.watchType,
+        pickPrompt: "click the element this watch should follow" };
+      for (let i = 0; i < 20; i++) {
+        await new Promise(r => setTimeout(r, 700));
+        try { await chrome.tabs.sendMessage(tab.id, { type: "dw-pick-watch", preset }); break; }
+        catch { /* loading */ }
+      }
+    };
+    const open = document.createElement("button");
+    open.textContent = "Open";
+    open.onclick = () => chrome.tabs.create({ url: item.url });
+    li.append(repick, open);
+    list.appendChild(li);
+  }
+}
 function renderTemplates() {
   const grid = $("template-grid");
   grid.replaceChildren();
-  for (const t of dwAllTemplates(customTemplates)) {
+  const query = ($("template-search") && $("template-search").value) || "";
+  const category = ($("template-category") && $("template-category").value) || "all";
+  const shown = dwTemplateGallery(customTemplates, query, category);
+  if (!shown.length) {
+    const p = document.createElement("p"); p.className = "hint";
+    p.textContent = "No templates match — try another search or category.";
+    grid.appendChild(p);
+  }
+  for (const t of shown) {
     const el = document.createElement("article");
     el.className = "card template-card";
     const h = document.createElement("div");
     h.className = "title"; h.textContent = `${t.icon} ${t.name}`;
     const desc = document.createElement("p"); desc.className = "stats"; desc.textContent = t.description;
     const meta = document.createElement("p"); meta.className = "stats";
-    meta.textContent = `${t.watchType} · ${dwConditionText({ condition: t.condition })} · ${t.checkFreq} checks`;
+    meta.textContent = `${t.category || dwTemplateCategory(t)} · ${t.watchType} · ${dwConditionText({ condition: t.condition })} · ${t.checkFreq} checks`;
     const ex = document.createElement("p"); ex.className = "stats"; ex.textContent = t.example;
     const how = document.createElement("p"); how.className = "stats";
     how.textContent = "Use: open the Deal Wrider popup on the page → Templates → " + t.name + ".";
@@ -193,7 +282,7 @@ function matches(item, q, filter) {
   if (filter === "coupon") return !!item.coupon;
   if (filter === "target") return !!(stats && item.targetPrice && stats.current <= item.targetPrice);
   if (filter === "paused") return !!item.paused;
-  if (filter === "failing") return ["broken", "failing", "stale"].includes(dwWatchHealth(item, settings).status);
+  if (filter === "failing") return ["broken", "botwalled", "failing", "stale"].includes(dwWatchHealth(item, settings).status);
   if (filter.startsWith("type-")) return (item.watchType || "price") === filter.slice(5);
   return true;
 }
@@ -296,6 +385,11 @@ function card(item, cheapestId) {
   if (stock) badges.appendChild(badge(stock, item.stock));
   const coupon = dwCouponText(item);
   if (coupon) badges.appendChild(badge("Coupon: " + coupon, "coupon"));
+  const eff = dwEffectivePriceText(item);
+  if (eff) badges.appendChild(badge(eff, "coupon"));
+  if (item.variantStock)
+    badges.appendChild(badge("Your variant: " + (item.variantStock === "in" ? "in stock" : "out of stock"),
+      item.variantStock === "in" ? "in" : "out"));
   const score = dwDealScoreText(item);
   if (score) badges.appendChild(badge(score));
   const unit = dwUnitPriceText(item);
@@ -496,7 +590,7 @@ function renderBulk() {
   $("bulk-count").textContent = selected.size + " selected";
 }
 function render() {
-  renderStats(); renderBulk();
+  renderStats(); renderBulk(); renderHealth();
   const q = ($("search").value || "").toLowerCase();
   const filter = $("filter").value;
   const mode = $("sort").value;
