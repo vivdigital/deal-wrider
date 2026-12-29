@@ -111,7 +111,7 @@ test("competitor import CSV/ASIN/URLs", () => {
 });
 
 // wiring
-test("0.9.0 wiring present", () => {
+test("0.9.1 wiring present", () => {
   assert.match(read("dashboard.html"), /id="health"/);
   assert.match(read("dashboard.html"), /competitor-import/);
   assert.match(read("dashboard.html"), /import-templates-url/);
@@ -119,5 +119,5 @@ test("0.9.0 wiring present", () => {
   assert.match(read("dashboard.js"), /dwCompetitorImportItems/);
   assert.match(read("background.js"), /variantStock/);
   assert.match(read("content.js"), /promoFromDom/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.0");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.1");
 });

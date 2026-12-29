@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-29
+
+### Changed
+
+- Brighter, larger toolbar icons in Wrider crimson.
+
 ## [0.9.0] - 2026-12-29
 
 ### Fixed (Forge review)
