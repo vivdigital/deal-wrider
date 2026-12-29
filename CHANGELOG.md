@@ -3,6 +3,45 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-29
+
+### Fixed (Forge review)
+
+- Existing 0.8.6 page watches stay recognized in the popup when the page shows a variant that is not in the URL (no duplicate watch, no "Track" on an already tracked product).
+- Variant stock now reports "in" for a selected variant that is not sold out, so a restock of your variant can be detected (it previously only ever reported "out").
+- A promo that appears or ends while the listed price stays the same is now recorded and judged for target/drop alerts.
+- Copy clean link ignores a rel=canonical that points at a different site.
+- Competitor import only treats real ASIN shapes as ASINs, so ordinary 10-letter words are not turned into product watches.
+- README no longer lists store names.
+
+### Added
+
+- **Template gallery.** Searchable, category-filtered template gallery in the dashboard (Shopping / Openings / Travel), five new curated templates (sneaker size restock, promo-stack price, grocery staple, hotel rate, permit opening), and import templates from an https URL (wrider.dev gallery-ready `wrider-template` JSON) as well as file.
+- **Variant-aware stock.** Selected size/color stock is detected where the page exposes it (selected swatch/size controls, variant sold-out text); alerts fire when *your variant* restocks, separately from whole-product stock.
+- **Deal score v2.** Category-aware scoring: category inferred from title/host/breadcrumbs, drop judged against category norms (a 20% shoe drop ≠ a 20% electronics drop), blended with the tracked-days percentile. Shown as score/100 with a plain verdict.
+- **Promo-aware effective price.** Visible promo banners near the price ("Extra 25% off with TAKE25") are detected; popup and dashboard show the effective price, history records it, and target/drop alerts judge the effective price.
+- **Watch health dashboard.** Broken-selector, bot-walled, failing, and stale watches are listed at the top of the dashboard with one-click Re-pick/Open, instead of failing silently.
+- **Alert explainability.** Every alert states why: effective price hit your target, lowest in N days tracked, your variant is back in stock, changed from X to Y.
+- **Competitor import.** Switch from CamelCamelCamel/Keepa: paste or upload a CSV export, product URLs, or Amazon ASINs. Titles and desired/target prices carry over; prices are never guessed.
+
+## [0.8.9] - 2026-12-28
+
+### Fixed
+
+- Copy clean link now also strips affiliate-id parameters (`affuid` — Zappos appends it to shared links — plus `aff_uid`, `affiliateid`, `affiliate_uid`, `affsub`, and sub-affiliate spellings), so a copied Zappos link carries no query string at all. Variant and product-identity parameters are still preserved.
+
+## [0.8.8] - 2026-12-28
+
+### Added
+
+- **Copy clean link.** A lean, shareable version of the product link, from the popup's This product tab and every dashboard watch card: tracking, affiliate, and session parameters (utm_*, fbclid/gclid/msclkid, ref/ref_, RAN/ShareASale/Amazon affiliate params, session ids) are stripped, while the selected variant and product identity (color/size/sku/variant params, Zappos-style /color/ path, Amazon ASIN path) are preserved. When the page declares a rel=canonical URL it is used as the base, with the selected variant re-applied if the canonical drops or defaults it. Copies to the clipboard with a "Clean link copied" toast; no new permissions.
+
+## [0.8.7] - 2026-12-28
+
+### Fixed
+
+- Product extraction now matches the selected variant. JSON-LD/meta tags often describe the default color/size (for example Zappos showed the black shoe at $126.00 from structured data while the chosen colorway on screen was $108.50), so the visible page price, main product image, and heading now win when they differ, structured data only fills gaps, and the popup source label says "page (selected variant)". The target pre-fill is computed from the corrected price. Background HTML checks use the same visible-first order, so checks cannot flip-flop between the selected variant and the structured-data default. Selected color/size is detected from the URL and selected swatches, shown in the title, and a variant that is not encoded in the URL gets its own watch pinned to the picked price element.
+
 ## [0.8.6] - 2026-12-27
 
 ### Fixed

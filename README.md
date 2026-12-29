@@ -22,9 +22,7 @@ Icons are committed in `icons/`, so a GitHub source download works:
 
 ## How it works
 
-- **Track from the page.** Structured data, store extractors (Amazon,
-  Walmart, Target, Best Buy, Macy's, eBay, Wayfair, Costco, BJ's, Kohl's,
-  Home Depot, Lowe's), meta tags — or **click the price yourself**.
+- **Track from the page.** Structured data, built-in store extractors, meta tags — or **click the price yourself**.
 - **Dashboard.** Open the full-page dashboard from the popup: cards with
   big history charts, search/filter, sorting by drop %, closest to
   target, recently checked, or deal score, and per-item controls.
@@ -98,3 +96,8 @@ Icons are committed in `icons/`, so a GitHub source download works:
 ## License
 
 Apache-2.0.
+
+
+## 0.9.0 highlights
+
+Template gallery (search/category/URL import), variant-aware stock, category-aware deal score v2, promo-aware effective price, watch-health dashboard, explainable alerts, and CamelCamelCamel/Keepa import (CSV, URLs, or ASINs).

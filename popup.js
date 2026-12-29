@@ -42,6 +42,9 @@ function metaLine(item, currency) {
   if (stock) bits.push(stock);
   const coupon = dwCouponText(item);
   if (coupon) bits.push("Coupon: " + coupon);
+  const eff = dwEffectivePriceText(item);
+  if (eff) bits.push(eff);
+  if (item.variantStock) bits.push("Your variant: " + (item.variantStock === "in" ? "in stock" : "out of stock"));
   const unit = dwUnitPriceText(item);
   if (unit) bits.push(unit);
   const score = dwDealScoreText(item);
@@ -53,13 +56,23 @@ function renderProduct() {
   $("found").hidden = !has;
   $("not-found").hidden = has;
   if (!has) return;
-  currentId = dwIdFor(found.url);
+  currentId = dwVariantWatchId(found.url, found.variantKey);
+  // 0.8.6 and earlier stored page watches under the plain page id. If this
+  // page already has that watch and no variant-specific one, keep using it
+  // so an upgrade never shows a tracked product as untracked or duplicates it.
+  if (!items[currentId]) {
+    const legacyId = dwIdFor(found.url);
+    if (legacyId !== currentId && items[legacyId]) currentId = legacyId;
+  }
   const existing = items[currentId];
   const currency = itemCurrency(existing || found);
   $("p-title").textContent = found.title;
   $("p-price").textContent = dwMoney(found.price, currency);
   const preview = existing
-    ? { ...existing, stock: found.stock || existing.stock, coupon: found.coupon || existing.coupon }
+    ? { ...existing, stock: found.stock || existing.stock, coupon: found.coupon || existing.coupon,
+        promo: found.promo || existing.promo, variantStock: found.variantStock || existing.variantStock,
+        category: found.category || existing.category,
+        history: [...(existing.history || []), { t: Date.now(), price: found.price }] }
     : { ...found, history: [{ t: Date.now(), price: found.price }] };
   $("p-meta").textContent = metaLine(preview, currency);
   $("p-source").textContent = existing
@@ -196,13 +209,18 @@ function bindTabs() {
       unitCount: unitCount > 0 ? unitCount : null,
       unitLabel: $("unit-label").value.trim().slice(0, 24) || null,
       stock: found.stock || (existing && existing.stock) || null,
-      coupon: found.coupon || (existing && existing.coupon) || null
+      coupon: found.coupon || (existing && existing.coupon) || null,
+      promo: found.promo || (existing && existing.promo) || null,
+      variantStock: found.variantStock || (existing && existing.variantStock) || null,
+      category: found.category || (existing && existing.category) || null
     };
     if (existing) {
       Object.assign(existing, fields);
       existing.title = found.title;
+      existing.variant = found.variant || existing.variant || null;
       existing.image = dwSafeImageUrl(found.image) || existing.image;
       existing.url = found.url; existing.host = found.host;
+      if (found.canonicalUrl) existing.canonicalUrl = found.canonicalUrl;
       if (found.currency) existing.currency = found.currency;
     } else {
       const point = { t: Date.now(), price: found.price };
@@ -210,8 +228,10 @@ function bindTabs() {
       if (found.coupon) point.coupon = found.coupon;
       items[currentId] = {
         id: currentId, url: found.url, host: found.host, title: found.title,
+        canonicalUrl: found.canonicalUrl || null,
         image: dwSafeImageUrl(found.image), currency: found.currency || "USD",
         selector: found.selector || null,
+        variant: found.variant || null,
         addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
         history: [point], ...fields
       };
@@ -236,6 +256,14 @@ function bindTabs() {
   };
   $("pick-watch").onclick = pickWatch;
   $("pick-watch-2").onclick = pickWatch;
+  const copyCleanLink = async () => {
+    const clean = found
+      ? dwCleanShareUrl(found.url, found.canonicalUrl)
+      : dwCleanShareUrl(tab && tab.url);
+    dwShowToast(await dwCopyText(clean) ? "Clean link copied" : "Copy failed — " + clean);
+  };
+  $("copy-clean-link").onclick = copyCleanLink;
+  $("copy-clean-link-2").onclick = copyCleanLink;
 }
 function setImportStatus(text, isError) {
   const el = $("import-status");

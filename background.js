@@ -71,24 +71,24 @@ async function checkViaFetch(item) {
       if (item.watchType && item.watchType !== "price")
         return { ok: true, method: "html", price, text,
           value: dwExtractNumber(text), availability: dwAvailabilityFromText(text),
-          stock: details.stock, coupon: details.coupon };
+          stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
       if (price) return { ok: true, method: "html", price,
-        stock: details.stock, coupon: details.coupon };
+        stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
     }
     // Picked element missing from the static HTML (JS-rendered, complex
     // selector, or no price inside it). Never substitute the whole page's
     // price: report a miss so checkItem opens the live tab instead.
     return { ok: false, method: "html", reason: "watched element not in static HTML",
-      stock: details.stock, coupon: details.coupon };
+      stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
   }
   if (item.watchType && item.watchType !== "price") {
     // Element watch without a selector: a page-wide price is not the
     // watched element, so never report it as a successful read.
     return { ok: false, method: "html", reason: "watched element not in static HTML",
-      stock: details.stock, coupon: details.coupon };
+      stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
   }
-  if (!details.price) return { ok: false, method: "html", reason: "price not found", stock: details.stock, coupon: details.coupon };
-  return { ok: true, method: "html", price: details.price, stock: details.stock, coupon: details.coupon };
+  if (!details.price) return { ok: false, method: "html", reason: "price not found", stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
+  return { ok: true, method: "html", price: details.price, stock: details.stock, coupon: details.coupon, promo: details.promo, variantStock: details.variantStock, category: details.category };
 }
 function waitForTab(tabId, timeoutMs) {
   return new Promise(resolve => {
@@ -122,9 +122,9 @@ async function checkViaTab(item) {
         if (hostOk && item.watchType && item.watchType !== "price" && found.text)
           return { ok: true, method: "tab", price: found.price || null, text: found.text,
             value: found.value, availability: found.availability || null,
-            stock: found.stock || null, coupon: found.coupon || null };
+            stock: found.stock || null, coupon: found.coupon || null, promo: found.promo || null, variantStock: found.variantStock || null, category: found.category || null };
         if (hostOk && found.price > 0)
-          return { ok: true, method: "tab", price: found.price, stock: found.stock || null, coupon: found.coupon || null };
+          return { ok: true, method: "tab", price: found.price, stock: found.stock || null, coupon: found.coupon || null, promo: found.promo || null, variantStock: found.variantStock || null, category: found.category || null };
       } catch { /* not ready */ }
     }
     return { ok: false, method: "tab", reason: isElementWatch
@@ -167,6 +167,8 @@ function checkAll(onlyId, manual) {
       if (!onlyId && !manual && !dwIsDue(item, settings)) continue;
       await new Promise(r => setTimeout(r, 800 + Math.random() * 1500));
       const prevStock = item.stock || null;
+      const prevVariantStock = item.variantStock || null;
+      const prevPromo = item.promo || null;
       const prevSnapshot = item.snapshot || null;
       const startedAt = Date.now();
       const result = await checkItem(item);
@@ -177,6 +179,9 @@ function checkAll(onlyId, manual) {
       else item.failStreak = (item.failStreak || 0) + 1;
       if (result.stock) item.stock = result.stock;
       if (result.coupon !== undefined) item.coupon = result.coupon || null;
+      if (result.promo !== undefined) item.promo = dwSanitizePromo(result.promo);
+      if (result.variantStock) item.variantStock = result.variantStock;
+      if (result.category) item.category = result.category;
       if (result.ok && item.watchType && item.watchType !== "price") {
         const ev = dwEvaluateWatch(item, {
           text: result.text, value: result.value,
@@ -210,16 +215,35 @@ function checkAll(onlyId, manual) {
         const prevLow = item.history.length ? Math.min(...item.history.map(h => h.price)) : null;
         const changedPrice = !prev || prev.price !== result.price;
         const stale = prev && Date.now() - prev.t > 20 * 3600 * 1000;
-        if (changedPrice || stale) {
+        const effNow = dwEffectivePrice(result.price, item.promo || item.coupon);
+        const prevEffKnown = prev
+          ? (prev.effectivePrice != null ? prev.effectivePrice
+            : dwEffectivePrice(prev.price, prevPromo || prev.coupon))
+          : null;
+        const effChanged = !!prev && effNow != null && prevEffKnown != null &&
+          Math.abs(effNow - prevEffKnown) > 0.004;
+        if (changedPrice || stale || effChanged) {
           const point = { t: Date.now(), price: result.price };
           if (result.stock) point.stock = result.stock;
           if (result.coupon) point.coupon = result.coupon;
+          if (item.promo) point.promo = item.promo;
+          if (effNow != null && effNow < result.price) point.effectivePrice = effNow;
+          if (item.variantStock) point.variantStock = item.variantStock;
           item.history.push(point);
           item.history = dwCapHistory(item.history);
-          if (changedPrice) await maybeAlert(item, prev && prev.price, result.price, settings, prevLow);
+          if (changedPrice || effChanged)
+            await maybeAlert(item, prev && prev.price, result.price, settings, prevLow,
+              { promo: item.promo, effectivePrice: effNow,
+                prevEffectivePrice: prev ? dwEffectivePrice(prev.price, prevPromo || prev.coupon) : null,
+                prevVariantStock, variantStock: item.variantStock });
         }
       }
-      if (prevStock === "out" && item.stock === "in" && (!item.watchType || item.watchType === "price" || item.watchType === "stock"))
+      if (prevVariantStock === "out" && item.variantStock === "in")
+        await dispatchAlert(item,
+          `your variant${item.variant ? " (" + item.variant + ")" : ""} is back in stock` +
+          (dwStats(item) ? " at " + dwMoney(dwStats(item).current, item.currency) : ""),
+          "Variant out of stock", "Variant in stock", settings);
+      else if (prevStock === "out" && item.stock === "in" && (!item.watchType || item.watchType === "price" || item.watchType === "stock"))
         await maybeBackInStock(item, settings);
       touched[item.id] = item;
     }
@@ -232,6 +256,9 @@ function checkAll(onlyId, manual) {
         fresh[id].lastError = checked.lastError;
         fresh[id].stock = checked.stock;
         fresh[id].coupon = checked.coupon;
+        fresh[id].promo = checked.promo || null;
+        fresh[id].variantStock = checked.variantStock || null;
+        if (checked.category) fresh[id].category = checked.category;
         fresh[id].snapshot = checked.snapshot;
         fresh[id].value = checked.value;
         fresh[id].pendingSnapshot = checked.pendingSnapshot;
@@ -325,8 +352,8 @@ async function flushDigestIfDue(settings, force) {
   updateBadge();
   return true;
 }
-async function maybeAlert(item, prevPrice, price, settings, prevLow) {
-  const reasons = dwAlertReasons(item, prevPrice, price, settings, prevLow);
+async function maybeAlert(item, prevPrice, price, settings, prevLow, opts) {
+  const reasons = dwAlertReasons(item, prevPrice, price, settings, prevLow, opts);
   if (!reasons.length) return;
   await dispatchAlert(item,
     `${dwMoney(price, item.currency)} — ${reasons.join(", ")}`,
@@ -336,7 +363,7 @@ async function maybeAlert(item, prevPrice, price, settings, prevLow) {
 async function maybeBackInStock(item, settings) {
   const stats = dwStats(item);
   await dispatchAlert(item,
-    `back in stock${stats ? " at " + dwMoney(stats.current, item.currency) : ""}`,
+    `back in stock — it was out of stock at the last check${stats ? ", now " + dwMoney(stats.current, item.currency) : ""}`,
     "Out of stock", "In stock", settings);
 }
 chrome.notifications.onClicked.addListener(async id => {
@@ -382,6 +409,7 @@ async function savePickedPrice(pick) {
   const price = Number(p.price);
   if (!isFinite(price) || price <= 0) return { ok: false, error: "bad price" };
   const selector0 = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const canonicalUrl = validPickUrl(p.canonicalUrl) ? p.canonicalUrl : null;
   const contextTitle = typeof p.contextTitle === "string" && p.contextTitle.trim()
     ? p.contextTitle.trim().slice(0, 300) : null;
   const id = dwWatchId(p.url, selector0, "price", contextTitle);
@@ -389,15 +417,20 @@ async function savePickedPrice(pick) {
   const currency = (items[id] && items[id].currency) || "USD";
   const stock = p.stock === "in" || p.stock === "out" ? p.stock : null;
   const coupon = dwSanitizeCoupon(p.coupon);
+  const promo = dwSanitizePromo(p.promo);
+  const variantStock = p.variantStock === "in" || p.variantStock === "out" ? p.variantStock : null;
   const selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
   const point = { t: Date.now(), price };
   if (stock) point.stock = stock;
   if (coupon) point.coupon = coupon;
   const existing = !!items[id];
   if (existing) {
+    if (canonicalUrl) items[id].canonicalUrl = canonicalUrl;
     items[id].selector = selector;
     items[id].lastChecked = Date.now();
     items[id].stock = stock; items[id].coupon = coupon;
+    items[id].promo = promo; items[id].variantStock = variantStock;
+    if (p.category) items[id].category = String(p.category).slice(0, 60);
     const hist = items[id].history || (items[id].history = []);
     if (!hist.length || hist[hist.length - 1].price !== price) hist.push(point);
     items[id].history = dwCapHistory(hist);
@@ -405,12 +438,14 @@ async function savePickedPrice(pick) {
     let host = "";
     try { host = new URL(p.url).hostname; } catch { /* validated above */ }
     items[id] = {
-      id, url: p.url, host, contextTitle,
+      id, url: p.url, host, contextTitle, canonicalUrl,
       title: contextTitle || (typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url),
       image: null, currency: "USD", selector,
       targetPrice: Math.floor(price * 0.9 * 100) / 100,
       addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
-      stock, coupon, checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
+      stock, coupon, promo, variantStock,
+      category: typeof p.category === "string" ? p.category.slice(0, 60) : dwInferCategory(contextTitle || p.title || "", host),
+      checkFreq: "normal", unitCount: null, unitLabel: null, group: null,
       paused: false, ignorePatterns: [], tolerancePercent: null,
       minChangePercent: null, failStreak: 0, lastCheckMs: null,
       lastMethod: null, lastSuccessAt: Date.now(), templateId: null,
@@ -444,6 +479,7 @@ async function savePickedWatch(pick) {
   const p = pick && typeof pick === "object" ? pick : {};
   if (!validPickUrl(p.url)) return { ok: false, error: "bad url" };
   const selector = typeof p.selector === "string" ? p.selector.slice(0, 500) : null;
+  const canonicalUrl = validPickUrl(p.canonicalUrl) ? p.canonicalUrl : null;
   const watchType = DW_WATCH_TYPES.includes(p.watchType) ? p.watchType : "text";
   const preset = p.preset && typeof p.preset === "object" ? p.preset : null;
   const obs = cleanObs(p.obs);
@@ -458,6 +494,7 @@ async function savePickedWatch(pick) {
   if (obs.availability) point.stock = obs.availability;
   const existing = !!items[id];
   if (existing) {
+    if (canonicalUrl) items[id].canonicalUrl = canonicalUrl;
     items[id].snapshot = obs.text; items[id].value = obs.value;
     items[id].lastChecked = now; items[id].lastError = null;
     items[id].failStreak = 0; items[id].lastSuccessAt = now;
@@ -467,7 +504,7 @@ async function savePickedWatch(pick) {
     const title = typeof p.title === "string" ? p.title : "";
     items[id] = {
       id, url: p.url, host,
-      contextTitle,
+      contextTitle, canonicalUrl,
       title: (contextTitle || (title + " — " + obs.text.slice(0, 60))).slice(0, 300),
       image: null, currency: "USD", selector,
       targetPrice: watchType === "price" && obs.price

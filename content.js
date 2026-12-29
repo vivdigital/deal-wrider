@@ -41,6 +41,40 @@
     const m = body.match(/(?:clip(?:ped)?\s+(?:the\s+)?coupon[^\n]{0,60}|save\s+(?:an\s+extra\s+)?(?:\$[\d.,]+|\d+(?:\.\d+)?%)[^\n]{0,40}coupon[^\n]{0,20})/i);
     return m ? dwParseCouponText(m[0]) : null;
   }
+  function promoFromDom() {
+    const els = document.querySelectorAll(
+      "[class*='promo' i], [class*='coupon' i], [data-testid*='promo' i], [id*='promo' i]");
+    for (const el of els) {
+      if (!isVisibleEl(el)) continue;
+      const promo = dwParsePromoText(el.innerText || el.textContent || "");
+      if (promo && (promo.percent || promo.amount)) return promo;
+    }
+    const body = (document.body && document.body.innerText || "").slice(0, 30000);
+    return dwDetectPromo(body);
+  }
+  function variantStockFromDom() {
+    let sawSelected = false;
+    const sels = '[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], ' +
+      'input[type="radio"]:checked, [class*="selected" i]';
+    for (const el of document.querySelectorAll(sels)) {
+      const group = el.closest && el.closest('[class*="color" i],[class*="size" i],[class*="variant" i],[class*="swatch" i]');
+      if (!group) continue;
+      const hay = ((el.className || "") + " " + (el.getAttribute("aria-label") || "") +
+        " " + (el.textContent || "")).toLowerCase();
+      if (el.disabled || el.getAttribute("aria-disabled") === "true" ||
+          /sold-?out|unavailable|out.of.stock|notify me/.test(hay)) return "out";
+      sawSelected = true;
+    }
+    // A selected variant control with no sold-out marker means it is
+    // available, so an out -> in restock of *your* variant can be seen.
+    return sawSelected ? "in" : null;
+  }
+  function categoryFromDom(title) {
+    const crumbs = [...document.querySelectorAll(
+      '[class*="breadcrumb" i] a, [aria-label*="breadcrumb" i] a, nav[aria-label*="breadcrumb" i]')]
+      .map(el => el.textContent.trim()).filter(Boolean);
+    return dwInferCategory(title || document.title, location.hostname, crumbs);
+  }
   function fromJsonLd() {
     for (const script of document.querySelectorAll('script[type="application/ld+json"]')) {
       try {
@@ -146,14 +180,149 @@
       source: "meta tags"
     };
   }
+
+  function isVisibleEl(el) {
+    if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0";
+  }
+  function selectedVariant() {
+    const fromUrl = dwVariantFromUrl(location.href);
+    const labels = [];
+    const seen = new Set();
+    const push = raw => {
+      const t = dwNormalizeText(raw || "");
+      if (t && t.length >= 2 && t.length <= 80 && !seen.has(t.toLowerCase())) {
+        seen.add(t.toLowerCase()); labels.push(t);
+      }
+    };
+    // Selected swatch/size controls only: checked radios, aria-selected
+    // options, and .selected elements inside a color/size/variant group.
+    const cands = document.querySelectorAll(
+      '[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], ' +
+      'input[type="radio"]:checked, [aria-pressed="true"][class*="swatch" i]');
+    for (const el of cands) {
+      const group = el.closest('[class*="color" i],[class*="size" i],[class*="variant" i],[class*="swatch" i],[aria-label*="color" i],[aria-label*="size" i]');
+      if (!group && el.tagName !== "INPUT") continue;
+      const labelEl = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      push(el.getAttribute("aria-label") || el.getAttribute("title") ||
+        (labelEl && labelEl.textContent) || el.value || el.textContent);
+    }
+    for (const el of document.querySelectorAll('[class*="selected" i]')) {
+      const group = el.closest('[class*="color" i],[class*="size" i],[class*="swatch" i]');
+      if (!group || !isVisibleEl(el)) continue;
+      const img = el.querySelector && el.querySelector("img[alt]");
+      push(el.getAttribute("aria-label") || el.getAttribute("title") ||
+        (img && img.getAttribute("alt")) || el.textContent);
+      if (labels.length >= 3) break;
+    }
+    const label = labels.slice(0, 3).join(" · ") || null;
+    if (!label && !fromUrl) return null;
+    return {
+      label,
+      key: (fromUrl ? fromUrl.key + "|" : "") +
+        (label ? label.toLowerCase() : ""),
+      inUrl: !!fromUrl
+    };
+  }
+  function mainProductImage(title) {
+    let best = null;
+    for (const img of document.querySelectorAll("img")) {
+      const src = img.currentSrc || img.src;
+      if (!src || !/^https?:/i.test(src) || !isVisibleEl(img)) continue;
+      const r = img.getBoundingClientRect();
+      if (r.width < 180 || r.height < 180) continue; // swatches/thumbs/icons
+      const hay = ((img.className || "") + " " + (img.id || "") + " " +
+        (img.getAttribute("alt") || "")).toLowerCase();
+      if (/(logo|icon|sprite|avatar|badge)/.test(hay)) continue;
+      let score = Math.min(r.width * r.height, 900000) / 10000;
+      if (/(product|hero|main|gallery|zoom)/.test(hay)) score += 40;
+      if (title && img.alt && title.toLowerCase().includes(
+        img.alt.toLowerCase().slice(0, 24))) score += 20;
+      if (r.top < innerHeight) score += 15;
+      if (!best || score > best.score) best = { src, score };
+    }
+    return best ? best.src : null;
+  }
+  function fromVisibleDom() {
+    const h1 = document.querySelector("h1");
+    const title = (h1 && dwNormalizeText(h1.innerText || h1.textContent)) || null;
+    const h1Rect = h1 && h1.getBoundingClientRect();
+    let best = null;
+    const els = document.querySelectorAll(
+      '[itemprop="price"], [class*="price" i], [id*="price" i], ' +
+      '[data-testid*="price" i], [data-test*="price" i]');
+    for (const el of els) {
+      if (!isVisibleEl(el)) continue;
+      if (el.closest("header, footer, nav, aside")) continue;
+      const hay = ((el.className || "") + " " + (el.id || "") + " " +
+        (el.getAttribute("aria-label") || "")).toLowerCase();
+      if (/(list|msrp|retail|was|original|rrp|compare|strike|recommend|carousel|related|similar|sponsored)/.test(hay)) continue;
+      if (/^(s|del|strike)$/i.test(el.tagName)) continue;
+      const cs = getComputedStyle(el);
+      if (/line-through/.test(cs.textDecorationLine || cs.textDecoration || "")) continue;
+      const raw = el.getAttribute("content") || el.innerText || el.textContent || "";
+      const value = dwSinglePriceValue(raw) ||
+        (dwCleanPriceText(raw).length <= 24 ? dwParsePrice(raw) : null);
+      if (!value) continue;
+      const r = el.getBoundingClientRect();
+      let score = parseFloat(cs.fontSize) || 14;
+      if (el.getAttribute("itemprop") === "price") score += 30;
+      if (/(sale|current|now|final|special|deal|offer)/.test(hay)) score += 20;
+      if (h1Rect) {
+        const dist = Math.abs(r.top - h1Rect.top) + Math.abs(r.left - h1Rect.left) / 2;
+        score += Math.max(0, 40 - dist / 25);
+      }
+      if (r.top >= 0 && r.top < innerHeight) score += 10;
+      if (!best || score > best.score) best = { el, value, score };
+    }
+    if (!best) return null;
+    const variant = selectedVariant();
+    return {
+      title: title || document.title,
+      price: best.value,
+      image: mainProductImage(title),
+      currency: "USD",
+      variant: variant && variant.label,
+      variantKey: variant && variant.key,
+      // Variant not encoded in the URL: pin checks to this element so a
+      // reopened page showing the default variant cannot flip the price.
+      selector: variant && !variant.inUrl ? uniqueSelector(best.el) : null,
+      source: "page"
+    };
+  }
+  function canonicalUrl() {
+    const link = document.querySelector('link[rel~="canonical"][href]');
+    if (!link) return null;
+    try {
+      const u = new URL(link.getAttribute("href"), location.href);
+      return /^https?:$/.test(u.protocol) ? u.href : null;
+    } catch { return null; }
+  }
   function extract() {
-    const found = fromAdapter() || fromJsonLd() || fromMeta();
+    const adapter = fromAdapter();
+    // Adapter prices are already read from the visible DOM. Otherwise the
+    // visible selected-variant price wins over JSON-LD/meta defaults.
+    const found = adapter ||
+      dwMergeExtraction(fromJsonLd() || fromMeta(), fromVisibleDom());
     if (!found || !(found.price > 0)) return null;
+    const variant = found.variantKey ? null : selectedVariant();
+    const variantLabel = found.variant || (variant && variant.label) || null;
+    let title = found.title || document.title;
+    if (variantLabel && !title.toLowerCase().includes(variantLabel.toLowerCase()))
+      title = title + " — " + variantLabel;
     return {
       ...found,
+      title,
+      variant: variantLabel,
+      variantKey: found.variantKey || (variant && variant.key) || null,
       stock: found.stock || stockFromDom(),
       coupon: found.coupon || couponFromDom(adapterForHost()),
-      url: location.href, host: location.hostname
+      promo: found.promo || promoFromDom(),
+      variantStock: found.variantStock || variantStockFromDom(),
+      category: found.category || categoryFromDom(title),
+      url: location.href, host: location.hostname,
+      canonicalUrl: canonicalUrl()
     };
   }
   function uniqueSelector(el) {
@@ -255,7 +424,10 @@
       chrome.runtime.sendMessage({
         type: "dw-picked-price",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
-          selector, contextTitle, price, stock, coupon }
+          canonicalUrl: canonicalUrl(),
+          selector, contextTitle, price, stock, coupon,
+          promo: promoFromDom(), variantStock: variantStockFromDom(),
+          category: categoryFromDom() }
       }).then(res => {
         if (!res || !res.ok) throw new Error((res && res.error) || "save failed");
         const done = res.existing
@@ -342,6 +514,7 @@
       chrome.runtime.sendMessage({
         type: "dw-picked-watch",
         pick: { id, url: location.href, host: location.hostname, title: document.title,
+          canonicalUrl: canonicalUrl(),
           selector, contextTitle, watchType, obs,
           preset: preset ? { id: preset.id || null, condition: preset.condition || null,
             checkFreq: preset.checkFreq || null,
@@ -379,6 +552,8 @@
           availability: obs.availability, disabled: obs.disabled, tag: obs.tag,
           url: location.href, host: location.hostname,
           stock: stockFromDom(), coupon: couponFromDom(adapterForHost()),
+          promo: promoFromDom(), variantStock: variantStockFromDom(),
+          category: categoryFromDom(),
           source: "your picked element"
         });
       } catch { sendResponse(null); }

@@ -54,6 +54,10 @@
     <h2 class="group-name">Alert feed <button id="alerts-read">Mark all read</button></h2>
     <ul id="alert-list"></ul>
   </section>
+  <section id="health" hidden aria-label="Watch health">
+    <h2 class="group-name">Watch health <span class="hint" id="health-summary"></span></h2>
+    <ul id="health-list"></ul>
+  </section>
   <main id="board"></main>
   <section id="empty" hidden>
     <h2>Watch anything in three steps</h2>
@@ -68,6 +72,12 @@
     <h2 class="group-name">Templates <span class="hint">(one-click guided setups · shareable via wrider.dev)</span></h2>
     <div id="template-grid" class="grid"></div>
     <div class="row-buttons">
+      <input type="search" id="template-search" placeholder="Search templates…" aria-label="Search templates">
+      <select id="template-category" aria-label="Template category"></select>
+      <input type="url" id="template-url" placeholder="Import templates from URL (wrider.dev gallery JSON)" aria-label="Template import URL">
+      <button id="import-templates-url">Import from URL</button>
+    </div>
+    <div class="row-buttons">
       <button id="export-templates">Export templates</button>
       <button id="import-templates">Import templates</button>
       <input type="file" id="import-templates-file" accept="application/json" hidden>
@@ -77,7 +87,19 @@
       <span id="io-status" class="hint" role="status"></span>
     </div>
   </section>
+  <section id="competitor-import" aria-label="Import from another tracker">
+    <h2 class="group-name">Switching from CamelCamelCamel / Keepa?</h2>
+    <p class="hint">Paste a CSV export, product URLs, or Amazon ASINs — one per line. Targets and titles carry over; prices are never guessed.</p>
+    <textarea id="competitor-text" rows="4" placeholder="Paste CSV, URLs, or ASINs…" aria-label="Competitor import text"></textarea>
+    <div class="row-buttons">
+      <button id="competitor-import-btn">Import watches</button>
+      <input type="file" id="competitor-file" accept=".csv,.txt,text/csv,text/plain" hidden>
+      <button id="competitor-file-btn">Import from file</button>
+      <span id="competitor-status" class="hint" role="status"></span>
+    </div>
+  </section>
   <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Watch any price, restock, or opening — on any page. Checks run while Chrome is open.</p>
+  <div id="dw-toast" class="dw-toast" role="status" aria-live="polite"></div>
   <script src="shared.js"></script>
   <script src="dashboard.js"></script>
 </body>
