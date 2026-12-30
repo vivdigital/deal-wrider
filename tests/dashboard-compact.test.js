@@ -11,9 +11,9 @@ test("0.9.2 compact dashboard: How to use button, denser cards, one-line stats",
   assert.match(j, /actions\.appendChild\(howBtn\)/);
   assert.ok(!j.includes('"Use: open the Deal Wrider popup'), "no always-visible Use: line");
   assert.match(j, /el\.append\(h, desc, meta, actions, howPanel\)/);
-  // Denser template grid, one-line desc/meta
-  assert.match(c, /#template-grid \{ grid-template-columns: repeat\(auto-fill, minmax\(250px, 1fr\)\)/);
-  assert.match(c, /\.template-desc, \.template-meta \{ white-space: nowrap/);
+  // Four-column template grid with readable descriptions
+  assert.match(c, /#template-grid \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+  assert.match(c, /\.template-desc, \.template-meta \{ white-space: normal/);
   // Header stats on one line
   assert.match(h, /class="header-stats"><span id="summary">/);
   assert.match(c, /\.header-stats \{ white-space: nowrap/);
@@ -22,5 +22,5 @@ test("0.9.2 compact dashboard: How to use button, denser cards, one-line stats",
   assert.ok(h.indexOf('id="template-search"') < h.indexOf('id="template-grid"'));
   assert.ok(h.indexOf('class="io-details"') < h.indexOf('id="import-templates-url"'));
   assert.match(h, /<details id="competitor-import"/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.3");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.4");
 });

@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 let items = {}, alerts = [], settings = null, customTemplates = [], pinnedTemplates = [];
 const selected = new Set();
+const openWatchOptions = new Set();
 
 async function init() {
   items = await dwLoadItems();
@@ -126,7 +127,7 @@ function bindKeyboard() {
       selected.clear(); $("search").value = ""; render(); return;
     }
     if (/INPUT|TEXTAREA|SELECT/.test(tag) || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === "/") { e.preventDefault(); $("search").focus(); }
+    if (e.key === "/") { e.preventDefault(); (document.querySelector(".toolbar").hidden ? $("template-search") : $("search")).focus(); }
     else if (e.key === "c") $("check-all").click();
     else if (e.key === "v") $("vacation").click();
     else if (e.key === "?") $("shortcuts").hidden = !$("shortcuts").hidden;
@@ -252,6 +253,7 @@ function renderTemplates() {
     if (t.suggestedUrl) {
       const open = document.createElement("button");
       open.textContent = "Open site";
+      open.className = "primary";
       open.setAttribute("aria-label", "Open suggested site for " + t.name);
       open.onclick = () => chrome.tabs.create({ url: t.suggestedUrl });
       actions.appendChild(open);
@@ -490,6 +492,7 @@ function card(item, cheapestId) {
 
   const controls = document.createElement("div"); controls.className = "controls";
   const open = document.createElement("button"); open.textContent = "Open";
+  open.className = "primary";
   affiliateTitle(open, item.url, "watch", item);
   open.onclick = async () => chrome.tabs.create({ url: await openUrlFor(item.url, "watch", item) });
   const pin = pinButton(item.pinned === true, "watch: " + item.title,
@@ -636,8 +639,24 @@ function card(item, cheapestId) {
   mag.onchange = () => saveField(item.id, { minChangePercent: dwClampPercent(parseFloat(mag.value)) });
   magLabel.appendChild(mag);
   noise.append(ignoreLabel, tolLabel, magLabel);
+  // Keep common actions visible and tuck less-used settings into a disclosure.
+  const more = document.createElement("details");
+  more.className = "watch-more";
+  more.open = openWatchOptions.has(item.id);
+  const moreSummary = document.createElement("summary");
+  moreSummary.textContent = "More options";
+  const advanced = document.createElement("div");
+  advanced.className = "controls advanced";
+  const secondary = isWatch
+    ? [copyLink, freq, ...[...controls.children].filter(c => c.tagName === "LABEL"), repick, saveTpl, remove]
+    : [copyLink, freq, group, units, repick, saveTpl, remove];
+  advanced.append(...secondary);
+  more.append(moreSummary, advanced, noise);
+  more.addEventListener("toggle", () => {
+    if (more.open) openWatchOptions.add(item.id); else openWatchOptions.delete(item.id);
+  });
   el.appendChild(controls);
-  el.appendChild(noise);
+  el.appendChild(more);
   return el;
 }
 function renderBulk() {
@@ -654,6 +673,8 @@ function render() {
   const shown = all.filter(i => matches(i, q, filter));
   $("summary").textContent = `${all.length} tracked · ${shown.length} shown`;
   $("empty").hidden = all.length > 0;
+  $("nav-watches").hidden = all.length === 0;
+  document.querySelector(".toolbar").hidden = all.length === 0 && !(settings && settings.vacationMode);
   const board = $("board");
   board.replaceChildren();
   const pinnedWatches = shown.filter(i => i.pinned === true);

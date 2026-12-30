@@ -2,17 +2,29 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Deal Wrider Dashboard</title>
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
-  <header>
-    <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-    <div>
-      <h1 class="brand">Deal <span>Wrider</span></h1>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <div class="brand-lockup">
+        <img class="brand-mark" src="icons/icon48.png" width="28" height="28" alt="">
+        <h1 class="brand">Deal <span>Wrider</span></h1>
+        <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </div>
       <p class="header-stats"><span id="summary">—</span><span id="stats-header" aria-label="Watch statistics"></span></p>
+      <nav class="dashboard-nav" aria-label="Dashboard sections">
+        <a href="#board" id="nav-watches">Watches</a>
+        <a href="#templates">Templates</a>
+      </nav>
+      <button id="shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     </div>
-    <div class="toolbar" role="toolbar" aria-label="Dashboard actions">
+  </header>
+  <div class="wrap dashboard-content">
+  <div class="toolbar" role="toolbar" aria-label="Dashboard actions">
       <input type="search" id="search" placeholder="Search title, store, or group…  ( / )" aria-label="Search watches">
       <select id="sort" title="Sort" aria-label="Sort watches">
         <option value="drop">Biggest drop %</option>
@@ -37,9 +49,7 @@
       </select>
       <button id="check-all" aria-label="Check all watches now">Check all now</button>
       <button id="vacation" aria-pressed="false" title="Pause all scheduled checks (vacation mode)">Vacation mode</button>
-      <button id="shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     </div>
-  </header>
   <p id="shortcuts" class="hint" hidden>Keyboard: <kbd>/</kbd> search · <kbd>c</kbd> check all · <kbd>v</kbd> vacation mode · <kbd>Esc</kbd> clear selection/search · <kbd>?</kbd> this help</p>
   <section id="bulk-bar" hidden aria-label="Bulk actions">
     <strong id="bulk-count"></strong>
@@ -73,6 +83,8 @@
       <select id="template-category" aria-label="Template category"></select>
     </div>
     <div id="template-grid" class="grid"></div>
+  </section>
+  <div class="import-panels">
     <details class="io-details">
       <summary>Import / export</summary>
     <div class="row-buttons">
@@ -89,9 +101,8 @@
       <span id="io-status" class="hint" role="status"></span>
     </div>
     </details>
-  </section>
   <details id="competitor-import" aria-label="Import from another tracker">
-    <summary class="group-name">Switching from CamelCamelCamel / Keepa?</summary>
+    <summary>Switching from CamelCamelCamel / Keepa?</summary>
     <p class="hint">Paste a CSV export, product URLs, or Amazon ASINs — one per line. Targets and titles carry over; prices are never guessed.</p>
     <textarea id="competitor-text" rows="3" placeholder="Paste CSV, URLs, or ASINs…" aria-label="Competitor import text"></textarea>
     <div class="row-buttons">
@@ -101,7 +112,17 @@
       <span id="competitor-status" class="hint" role="status"></span>
     </div>
   </details>
-  <p class="hint footer"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Checks run while Chrome is open.</p>
+  </div>
+  </div>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Checks run while Chrome is open.</p>
+      <div class="footer-links">
+        <a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a>
+        <a href="https://wrider.dev/privacy" target="_blank" rel="noopener">Privacy</a>
+      </div>
+    </div>
+  </footer>
   <div id="dw-toast" class="dw-toast" role="status" aria-live="polite"></div>
   <script src="shared.js"></script>
   <script src="dashboard.js"></script>

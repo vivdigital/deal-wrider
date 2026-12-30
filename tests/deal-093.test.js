@@ -11,9 +11,9 @@ const item = (prices, target) => ({
 const on = { affiliateLinks: true };
 const off = { affiliateLinks: false };
 
-test("0.9.3 version", () => {
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.3");
-  assert.equal(JSON.parse(read("package.json")).version, "0.9.3");
+test("0.9.4 version", () => {
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.4");
+  assert.equal(JSON.parse(read("package.json")).version, "0.9.4");
   assert.match(read("CHANGELOG.md"), /## \[0\.9\.3\]/);
 });
 
