@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-30
+
+### Changed
+
+- **Tighter dashboard.** Template cards are now title, one-line description, and a meta line, with the example and setup steps behind a "How to use" button next to Open site instead of printed on every card; the template grid is denser so all cards fit better. Header stats sit on one line, the three-step onboarding is compact and collapsible, template search/category moved into the Templates header line, and import/export plus the CamelCamelCamel/Keepa import tuck behind expanders.
+
 ## [0.9.1] - 2026-12-30
 
 ### Changed

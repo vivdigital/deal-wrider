@@ -10,5 +10,5 @@ test("0.9.1 compact popup: secondary fields behind More options", () => {
   assert.match(h, /<summary>More options<\/summary>/);
   assert.match(c, /#tagline \{ white-space: nowrap/);
   assert.match(c, /\.tab-page \{ min-height: 0/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.1");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.2");
 });
