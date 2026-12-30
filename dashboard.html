@@ -10,8 +10,7 @@
     <span class="wrider-scanner" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
     <div>
       <h1 class="brand">Deal <span>Wrider</span></h1>
-      <p id="summary">—</p>
-      <p id="stats-header" aria-label="Watch statistics"></p>
+      <p class="header-stats"><span id="summary">—</span><span id="stats-header" aria-label="Watch statistics"></span></p>
     </div>
     <div class="toolbar" role="toolbar" aria-label="Dashboard actions">
       <input type="search" id="search" placeholder="Search title, store, or group…  ( / )" aria-label="Search watches">
@@ -59,21 +58,24 @@
     <ul id="health-list"></ul>
   </section>
   <main id="board"></main>
-  <section id="empty" hidden>
-    <h2>Watch anything in three steps</h2>
+  <details id="empty" hidden open>
+    <summary><strong>Watch anything in three steps</strong> <span class="hint">— or start from a template below</span></summary>
     <ol class="steps">
-      <li><strong>Pick an element</strong> — open any page, hit “Watch anything”, click a price, date, button, or text.</li>
-      <li><strong>Set the condition</strong> — below a price, back in stock, text appears, tickets open.</li>
-      <li><strong>Get alerted</strong> — notification, alert feed, phone push (ntfy), chat webhook, or email. No account, no caps.</li>
+      <li><strong>1. Pick an element</strong> — any page, “Watch anything”, click a price, date, or text.</li>
+      <li><strong>2. Set the condition</strong> — below a price, back in stock, tickets open.</li>
+      <li><strong>3. Get alerted</strong> — notification, phone push, webhook, or email. No account, no caps.</li>
     </ol>
-    <p class="hint">Or start from a template below — Broadway lottery, Met rush, restock, fare, appointment slot.</p>
-  </section>
+  </details>
   <section id="templates" aria-label="Watch templates">
-    <h2 class="group-name">Templates <span class="hint">(one-click guided setups · shareable via wrider.dev)</span></h2>
-    <div id="template-grid" class="grid"></div>
-    <div class="row-buttons">
+    <div class="section-head">
+      <h2 class="group-name">Templates <span class="hint">(one-click guided setups · shareable via wrider.dev)</span></h2>
       <input type="search" id="template-search" placeholder="Search templates…" aria-label="Search templates">
       <select id="template-category" aria-label="Template category"></select>
+    </div>
+    <div id="template-grid" class="grid"></div>
+    <details class="io-details">
+      <summary>Import / export</summary>
+    <div class="row-buttons">
       <input type="url" id="template-url" placeholder="Import templates from URL (wrider.dev gallery JSON)" aria-label="Template import URL">
       <button id="import-templates-url">Import from URL</button>
     </div>
@@ -86,19 +88,20 @@
       <input type="file" id="import-all-file" accept="application/json" hidden>
       <span id="io-status" class="hint" role="status"></span>
     </div>
+    </details>
   </section>
-  <section id="competitor-import" aria-label="Import from another tracker">
-    <h2 class="group-name">Switching from CamelCamelCamel / Keepa?</h2>
+  <details id="competitor-import" aria-label="Import from another tracker">
+    <summary class="group-name">Switching from CamelCamelCamel / Keepa?</summary>
     <p class="hint">Paste a CSV export, product URLs, or Amazon ASINs — one per line. Targets and titles carry over; prices are never guessed.</p>
-    <textarea id="competitor-text" rows="4" placeholder="Paste CSV, URLs, or ASINs…" aria-label="Competitor import text"></textarea>
+    <textarea id="competitor-text" rows="3" placeholder="Paste CSV, URLs, or ASINs…" aria-label="Competitor import text"></textarea>
     <div class="row-buttons">
       <button id="competitor-import-btn">Import watches</button>
       <input type="file" id="competitor-file" accept=".csv,.txt,text/csv,text/plain" hidden>
       <button id="competitor-file-btn">Import from file</button>
       <span id="competitor-status" class="hint" role="status"></span>
     </div>
-  </section>
-  <p class="hint"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Watch any price, restock, or opening — on any page. Checks run while Chrome is open.</p>
+  </details>
+  <p class="hint footer"><a href="https://wrider.dev" target="_blank" rel="noopener">More Wrider tools → wrider.dev</a> · Checks run while Chrome is open.</p>
   <div id="dw-toast" class="dw-toast" role="status" aria-live="polite"></div>
   <script src="shared.js"></script>
   <script src="dashboard.js"></script>

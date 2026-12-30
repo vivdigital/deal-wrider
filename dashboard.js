@@ -239,21 +239,38 @@ function renderTemplates() {
     const el = document.createElement("article");
     el.className = "card template-card";
     const h = document.createElement("div");
-    h.className = "title"; h.textContent = `${t.icon} ${t.name}`;
-    const desc = document.createElement("p"); desc.className = "stats"; desc.textContent = t.description;
-    const meta = document.createElement("p"); meta.className = "stats";
+    h.className = "title"; h.textContent = `${t.icon} ${t.name}`; h.title = t.name;
+    const desc = document.createElement("p"); desc.className = "stats template-desc";
+    desc.textContent = t.description; desc.title = t.description;
+    const meta = document.createElement("p"); meta.className = "stats template-meta";
     meta.textContent = `${t.category || dwTemplateCategory(t)} · ${t.watchType} · ${dwConditionText({ condition: t.condition })} · ${t.checkFreq} checks`;
-    const ex = document.createElement("p"); ex.className = "stats"; ex.textContent = t.example;
-    const how = document.createElement("p"); how.className = "stats";
-    how.textContent = "Use: open the Deal Wrider popup on the page → Templates → " + t.name + ".";
-    el.append(h, desc, meta, ex, how);
+    meta.title = meta.textContent;
+    const actions = document.createElement("div"); actions.className = "template-actions";
     if (t.suggestedUrl) {
       const open = document.createElement("button");
       open.textContent = "Open site";
       open.setAttribute("aria-label", "Open suggested site for " + t.name);
       open.onclick = () => chrome.tabs.create({ url: t.suggestedUrl });
-      el.appendChild(open);
+      actions.appendChild(open);
     }
+    const howPanel = document.createElement("div");
+    howPanel.className = "template-how"; howPanel.hidden = true;
+    howPanel.id = "how-" + String(t.id).replace(/[^a-zA-Z0-9_-]/g, "-");
+    const ex = document.createElement("p"); ex.className = "stats"; ex.textContent = t.example;
+    const how = document.createElement("p"); how.className = "stats";
+    how.textContent = "Open the Deal Wrider popup on the page → Templates → " + t.name + ".";
+    howPanel.append(ex, how);
+    const howBtn = document.createElement("button");
+    howBtn.textContent = "How to use";
+    howBtn.setAttribute("aria-label", "How to use the " + t.name + " template");
+    howBtn.setAttribute("aria-expanded", "false");
+    howBtn.setAttribute("aria-controls", howPanel.id);
+    howBtn.onclick = () => {
+      howPanel.hidden = !howPanel.hidden;
+      howBtn.setAttribute("aria-expanded", String(!howPanel.hidden));
+    };
+    actions.appendChild(howBtn);
+    el.append(h, desc, meta, actions, howPanel);
     grid.appendChild(el);
   }
 }
