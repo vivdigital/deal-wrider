@@ -82,7 +82,7 @@ test("health: bot-walled + summary", () => {
 
 // 1 template gallery
 test("template gallery search/category + curated additions", () => {
-  assert.ok(dw.dwTemplateGallery([], "sneaker").some(t => t.id === "sneaker-variant-restock"));
+  assert.ok(dw.dwTemplateGallery([], "sneaker").some(t => t.id === "sneaker-drop"));
   assert.ok(dw.dwTemplateGallery([], "", "Travel").every(t =>
     (t.category || dw.dwTemplateCategory(t)) === "Travel"));
   assert.ok(dw.dwTemplateCategories([]).includes("Shopping"));
@@ -119,5 +119,5 @@ test("0.9.1 wiring present", () => {
   assert.match(read("dashboard.js"), /dwCompetitorImportItems/);
   assert.match(read("background.js"), /variantStock/);
   assert.match(read("content.js"), /promoFromDom/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.2");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.3");
 });

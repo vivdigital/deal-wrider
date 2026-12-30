@@ -12,7 +12,12 @@ const DW_ALERTS_MAX = 100;
 
 async function dwLoadItems() {
   const { dwItems } = await chrome.storage.local.get("dwItems");
-  return dwItems || {}; // id -> item
+  const items = dwItems || {}; // id -> item
+  // 0.9.3: move references to retired built-in template ids to the absorbing template.
+  if (typeof dwMigrateItemTemplateIds === "function" && dwMigrateItemTemplateIds(items)) {
+    try { await chrome.storage.local.set({ dwItems: items }); } catch { /* read-only context */ }
+  }
+  return items;
 }
 async function dwSaveItems(items) {
   const capped = {};
@@ -305,6 +310,7 @@ function dwSanitizeSettings(raw) {
   if (dwValidClock(raw.quietEnd)) s.quietEnd = raw.quietEnd;
   if (typeof raw.vacationMode === "boolean") s.vacationMode = raw.vacationMode;
   if (typeof raw.onboarded === "boolean") s.onboarded = raw.onboarded;
+  if (typeof raw.affiliateLinks === "boolean") s.affiliateLinks = raw.affiliateLinks;
   return s;
 }
 function dwSanitizeCoupon(raw) {
@@ -384,6 +390,7 @@ function dwSanitizeItems(raw) {
       unitLabel: typeof it.unitLabel === "string" ? it.unitLabel.slice(0, 24) : null,
       group: typeof it.group === "string" && it.group.trim() ? it.group.trim().slice(0, 80) : null,
       paused: it.paused === true,
+      ...(it.pinned === true ? { pinned: true } : {}),
       ignorePatterns: dwSanitizeIgnorePatterns(it.ignorePatterns),
       tolerancePercent: dwClampPercent(it.tolerancePercent),
       minChangePercent: dwClampPercent(it.minChangePercent),
@@ -392,6 +399,7 @@ function dwSanitizeItems(raw) {
       lastMethod: it.lastMethod === "html" || it.lastMethod === "tab" ? it.lastMethod : null,
       lastSuccessAt: isFinite(it.lastSuccessAt) ? Number(it.lastSuccessAt) : null,
       templateId: typeof it.templateId === "string" ? it.templateId.slice(0, 64) : null,
+      ...(it.dropMode === "listing" || it.dropMode === "product" ? { dropMode: it.dropMode } : {}),
       history
     };
   }
@@ -1244,6 +1252,11 @@ function dwExtractElementFromHtml(html, selector) {
 // One-click guided setups. Gallery-ready share format:
 // { format: "wrider-template", version: 1, templates: [...] }
 const DW_TEMPLATES = [
+// 0.9.3 order (Muse spec): demand order. Pinned templates are shown first, in pin order.
+// Ticket templates are for discovery only: no resale links (StubHub, Vivid Seats,
+// SeatGeek). Future resale rule, if ever added: show resale only when the resale
+// price is under the user's target or under face value plus fees, never just
+// because a show is sold out.
   { id: "amazon-price-stock", name: "Amazon price + stock", icon: "🛒",
     description: "Watch an Amazon product's price and catch restocks.",
     watchType: "price", condition: { kind: "below", value: null },
@@ -1251,6 +1264,59 @@ const DW_TEMPLATES = [
     hostHint: "amazon.", suggestedUrl: "https://www.amazon.com",
     pickPrompt: "Open the Amazon product, then click its price (or the availability line).",
     example: "A sold-out gadget, a pricey LEGO set, diapers on subscribe-and-save." },
+  { id: "sneaker-drop", name: "Sneaker drop alert", icon: "👟",
+    description: "Get alerted when a shoe shows up on a release list, or when your size is available on the product page. We alert, you buy.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Release list or calendar: click the list and set the condition to Contains with the shoe name. Product page: select your size and colorway, then click the size or availability text.",
+    example: "A Saturday release on a launch calendar, size 11 of a limited colorway.",
+    category: "Shopping", tags: ["sneaker", "drop", "release", "variant"] },
+  { id: "ticket-onsale", name: "Ticket on-sale", icon: "🎟️",
+    description: "Know the moment tickets go on sale.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "hot", confirmChange: true,
+    hostHint: "", suggestedUrl: "https://www.ticketmaster.com",
+    pickPrompt: "Open the event page, then click the on-sale date or Buy button.",
+    example: "Concert presale, playoff tickets, a sold-out show adding dates." },
+  { id: "restock", name: "Restock alert", icon: "📦",
+    description: "Get pinged when a sold-out item is back. Optional: pick your size/colorway first to watch just that variant.",
+    watchType: "stock", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: false,
+    hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product page, then click the sold-out / availability text. For one size or colorway, select it first.",
+    example: "Sneakers, a console, a limited colorway." },
+  { id: "fare-watch", name: "Flight fare", icon: "✈️",
+    description: "Watch a fare and get alerted when it drops.",
+    watchType: "number", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: false,
+    hostHint: "", suggestedUrl: "https://www.united.com",
+    pickPrompt: "Search your flight, then click the fare for the flight you want.",
+    example: "EWR→Orlando under $160, a holiday weekend fare." },
+  { id: "promo-stack", name: "Promo-stack deal", icon: "🏷️",
+    description: "Watch the effective price after visible promo codes/coupons.",
+    watchType: "price", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product, then click its price. Promo banners near it are factored in.",
+    example: "Extra 25% off with a code on top of the sale price.", category: "Shopping", tags: ["promo", "coupon", "effective price"] },
+  { id: "hotel-rate", name: "Hotel rate", icon: "🏨",
+    description: "Watch a nightly rate for your dates.",
+    watchType: "number", condition: { kind: "below", value: null },
+    checkFreq: "hot", confirmChange: true, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Search your dates, then click the nightly rate.",
+    example: "Orlando hotel under $120/night.", category: "Travel", tags: ["hotel", "fare"] },
+  { id: "grocery-staple", name: "Grocery staple", icon: "🧺",
+    description: "Track a repeat buy and its price per unit.",
+    watchType: "price", condition: { kind: "below", value: null },
+    checkFreq: "sleepy", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product, then click its price; set units in pack on the dashboard.",
+    example: "Coffee, diapers, paper towels.", category: "Shopping", tags: ["grocery", "unit price"] },
+  { id: "appointment-slot", name: "Appointment/permit opening", icon: "🗓️",
+    description: "Catch an opening: reservations, DMV, doctor, tee time, permits, or registration.",
+    watchType: "availability", condition: { kind: "available" },
+    checkFreq: "turbo", confirmChange: true,
+    hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the booking page, then click the availability / next-opening text.",
+    example: "A restaurant table, a passport appointment, a tee time." },
   { id: "broadway-lottery", name: "Broadway lottery", icon: "🎭",
     description: "Catch a lottery opening or a new performance date.",
     watchType: "availability", condition: { kind: "available" },
@@ -1265,65 +1331,33 @@ const DW_TEMPLATES = [
     hostHint: "metopera.org", suggestedUrl: "https://www.metopera.org",
     pickPrompt: "Open the performance page, then click the rush/lottery status text.",
     example: "Tosca rush, a Saturday matinee, first-come noon sale." },
-  { id: "ticket-onsale", name: "Ticket on-sale", icon: "🎟️",
-    description: "Know the moment tickets go on sale.",
-    watchType: "availability", condition: { kind: "available" },
-    checkFreq: "hot", confirmChange: true,
-    hostHint: "", suggestedUrl: "https://www.ticketmaster.com",
-    pickPrompt: "Open the event page, then click the on-sale date or Buy button.",
-    example: "Concert presale, playoff tickets, a sold-out show adding dates." },
-  { id: "fare-watch", name: "Flight fare", icon: "✈️",
-    description: "Watch a fare and get alerted when it drops.",
-    watchType: "number", condition: { kind: "below", value: null },
-    checkFreq: "hot", confirmChange: false,
-    hostHint: "", suggestedUrl: "https://www.united.com",
-    pickPrompt: "Search your flight, then click the fare for the flight you want.",
-    example: "EWR→Orlando under $160, a holiday weekend fare." },
-  { id: "restock", name: "Restock alert", icon: "📦",
-    description: "Get pinged when a sold-out item is back.",
-    watchType: "stock", condition: { kind: "available" },
-    checkFreq: "turbo", confirmChange: false,
-    hostHint: "", suggestedUrl: "",
-    pickPrompt: "Open the product page, then click the sold-out / availability text.",
-    example: "Sneakers, a console, a limited colorway." },
-  { id: "appointment-slot", name: "Appointment slot", icon: "🗓️",
-    description: "Catch an opening: reservations, DMV, doctor, tee time.",
-    watchType: "availability", condition: { kind: "available" },
-    checkFreq: "turbo", confirmChange: true,
-    hostHint: "", suggestedUrl: "",
-    pickPrompt: "Open the booking page, then click the availability / next-opening text.",
-    example: "A restaurant table, a passport appointment, a tee time." },
-  { id: "sneaker-variant-restock", name: "Sneaker size restock", icon: "👟",
-    description: "Alert when your size/colorway is back, not just any size.",
-    watchType: "stock", condition: { kind: "available" },
-    checkFreq: "turbo", confirmChange: false, hostHint: "", suggestedUrl: "",
-    pickPrompt: "Select your size/color first, then click the sold-out or availability text.",
-    example: "Vomero size 11 in the limited colorway.", category: "Shopping", tags: ["variant", "size", "restock"] },
-  { id: "promo-stack", name: "Promo-stack price", icon: "🏷️",
-    description: "Watch the effective price after visible promo codes/coupons.",
+  { id: "price-drop-any", name: "Price drop - any store", icon: "💲",
+    description: "Watch a price on any store and get alerted when it drops or goes below your target.",
     watchType: "price", condition: { kind: "below", value: null },
-    checkFreq: "hot", confirmChange: false, hostHint: "", suggestedUrl: "",
-    pickPrompt: "Open the product, then click its price. Promo banners near it are factored in.",
-    example: "Extra 25% off with a code on top of the sale price.", category: "Shopping", tags: ["promo", "coupon", "effective price"] },
-  { id: "grocery-staple", name: "Grocery staple", icon: "🧺",
-    description: "Track a repeat buy and its price per unit.",
-    watchType: "price", condition: { kind: "below", value: null },
-    checkFreq: "sleepy", confirmChange: false, hostHint: "", suggestedUrl: "",
-    pickPrompt: "Open the product, then click its price; set units in pack on the dashboard.",
-    example: "Coffee, diapers, paper towels.", category: "Shopping", tags: ["grocery", "unit price"] },
-  { id: "hotel-rate", name: "Hotel rate", icon: "🏨",
-    description: "Watch a nightly rate for your dates.",
-    watchType: "number", condition: { kind: "below", value: null },
-    checkFreq: "hot", confirmChange: true, hostHint: "", suggestedUrl: "",
-    pickPrompt: "Search your dates, then click the nightly rate.",
-    example: "Orlando hotel under $120/night.", category: "Travel", tags: ["hotel", "fare"] },
-  { id: "permit-opening", name: "Permit / registration opening", icon: "📋",
-    description: "Catch a registration, permit, or enrollment opening.",
-    watchType: "availability", condition: { kind: "available" },
-    checkFreq: "turbo", confirmChange: true, hostHint: "", suggestedUrl: "",
-    pickPrompt: "Open the page, then click the registration status text.",
-    example: "Camp registration, a permit window, class enrollment.", category: "Openings", tags: ["registration", "lottery"] }
+    checkFreq: "normal", confirmChange: false, hostHint: "", suggestedUrl: "",
+    pickPrompt: "Open the product page on any store, then click its price.",
+    example: "A jacket, a coffee maker, a replacement part.",
+    category: "Shopping", tags: ["price drop", "any store"] }
 ];
+// 0.9.3: retired built-in template ids map to the template that absorbed them.
+// Watches keep all their own settings; only the templateId reference moves.
+const DW_TEMPLATE_ID_MIGRATIONS = {
+  "sneaker-variant-restock": "restock",
+  "permit-opening": "appointment-slot"
+};
+function dwMigrateTemplateId(id) {
+  return typeof id === "string" && DW_TEMPLATE_ID_MIGRATIONS[id] ? DW_TEMPLATE_ID_MIGRATIONS[id] : id;
+}
+function dwMigrateItemTemplateIds(items) {
+  let changed = 0;
+  for (const it of Object.values(items || {})) {
+    if (it && typeof it.templateId === "string") {
+      const next = dwMigrateTemplateId(it.templateId);
+      if (next !== it.templateId) { it.templateId = next; changed++; }
+    }
+  }
+  return changed;
+}
 function dwSanitizeTemplate(raw) {
   if (!raw || typeof raw !== "object") return null;
   const name = typeof raw.name === "string" ? raw.name.trim().slice(0, 80) : "";
@@ -1801,6 +1835,143 @@ function dwCompetitorImportItems(text, now) {
   return { source, items, count: Object.keys(items).length };
 }
 
+// ---- Pins (0.9.3) ----------------------------------------------------------
+// Watches: item.pinned === true. Templates: a local list of pinned template ids
+// (dwPinnedTemplates), so built-in templates never need to be copied.
+function dwPinnedFirst(list, isPinned) {
+  const arr = Array.isArray(list) ? list : [];
+  return [...arr.filter(x => isPinned(x)), ...arr.filter(x => !isPinned(x))];
+}
+function dwSanitizePinnedTemplates(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const id of raw) {
+    if (typeof id === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) && !out.includes(id)) out.push(id);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+async function dwLoadPinnedTemplates() {
+  const { dwPinnedTemplates } = await chrome.storage.local.get("dwPinnedTemplates");
+  return dwSanitizePinnedTemplates(dwPinnedTemplates).map(dwMigrateTemplateId)
+    .filter((id, i, arr) => arr.indexOf(id) === i);
+}
+// Pinned templates first, in the order they were pinned; the rest keep demand order.
+function dwPinnedTemplatesFirst(list, pinnedIds) {
+  const arr = Array.isArray(list) ? list : [];
+  const ids = Array.isArray(pinnedIds) ? pinnedIds : [];
+  const pinned = [];
+  for (const id of ids) {
+    const t = arr.find(x => x && x.id === id);
+    if (t && !pinned.includes(t)) pinned.push(t);
+  }
+  return [...pinned, ...arr.filter(t => !pinned.includes(t))];
+}
+async function dwTogglePinnedTemplate(id) {
+  const cur = await dwLoadPinnedTemplates();
+  const next = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id];
+  await chrome.storage.local.set({ dwPinnedTemplates: next });
+  return next;
+}
+
+// ---- Affiliate hook (0.9.3) ------------------------------------------------
+// Kill switch: OFF by default. While false, every open action uses the stored
+// URL unchanged and nothing here builds or requests a redirect.
+// Flip to true only when Fred says to turn it on, and fill in the publisher id.
+const DW_AFFILIATE_ENABLED = false;
+const DW_SOVRN_PUBLISHER_ID = ""; // empty slot, filled in later
+const DW_AFFILIATE_TOOLTIP = "Affiliate link: Deal Wrider may earn a commission if you buy through this deal link, at no extra cost to you. Turn this off in Settings.";
+// Query parameters that mean a link already carries an affiliate tag.
+const DW_AFFILIATE_PARAMS = new Set([
+  "tag", "affid", "aff_id", "aff", "affiliate", "affiliate_id", "aff_sub", "afftrack",
+  "irclickid", "clickid", "ranmid", "ransiteid", "awc", "cjevent", "sscid",
+  "sv1", "sv_campaign_id", "u1", "wmlspartner", "clickref", "zanpid", "avad", "ssaid"
+]);
+const DW_AFFILIATE_HOSTS = /(^|\.)(sovrn\.com|viglink\.com|redirect\.viglink\.com|go\.skimresources\.com|sjv\.io|pxf\.io|ojrq\.net|awin1\.com|linksynergy\.com|anrdoezrs\.net|dpbolvw\.net|kqzyfj\.com|jdoqocy\.com|tkqlhce\.com|shareasale\.com|click\.linksynergy\.com)$/i;
+
+function dwAffiliateActive(settings) {
+  return DW_AFFILIATE_ENABLED === true &&
+    typeof DW_SOVRN_PUBLISHER_ID === "string" && DW_SOVRN_PUBLISHER_ID.trim() !== "" &&
+    !!settings && settings.affiliateLinks === true;
+}
+
+// True when the URL already carries an affiliate tag or is itself an affiliate redirect.
+function dwHasAffiliateTag(url) {
+  let u;
+  try { u = new URL(String(url || "")); } catch { return true; } // unparseable: leave alone
+  if (DW_AFFILIATE_HOSTS.test(u.hostname)) return true;
+  if (/viglink|sovrn/i.test(u.hostname)) return true;
+  for (const [k, v] of u.searchParams) {
+    const key = k.toLowerCase();
+    if (DW_AFFILIATE_PARAMS.has(key)) return true;
+    if (key === "utm_source" && /affiliate/i.test(v)) return true;
+    if (key === "utm_medium" && /affiliate/i.test(v)) return true;
+  }
+  // Some redirects carry the tag in the path or fragment.
+  if (/[?&#](tag|aff_?id|irclickid|ranMID|sscid|cjevent|awc)=/i.test(u.href)) return true;
+  return false;
+}
+
+// Real price benefit: current price is below the user's target, or below the
+// previously seen price (a drop since the last check).
+function dwHasPriceBenefit(item) {
+  if (!item || typeof item !== "object") return false;
+  const prices = (item.history || []).map(h => h && h.price).filter(p => isFinite(p) && p > 0);
+  if (!prices.length) return false;
+  const current = prices[prices.length - 1];
+  const target = Number(item.targetPrice);
+  if (isFinite(target) && target > 0 && current < target) return true;
+  if (prices.length >= 2 && current < prices[prices.length - 2]) return true;
+  return false;
+}
+
+function dwSovrnRedirect(url) {
+  return "https://redirect.viglink.com/?key=" + encodeURIComponent(DW_SOVRN_PUBLISHER_ID.trim()) +
+    "&u=" + encodeURIComponent(url);
+}
+
+// Decide the URL for an open action.
+// source: "alert" (alert feed entry or alert notification) | "watch" (a watched
+// item's Open button / tracked entry) | "plain" (template Open site, anything else).
+// Only "alert" and "watch" opens of an item with a real price benefit are tagged,
+// and only when the hook is active. Returns { url, tagged }.
+function dwAffiliateOpenUrl(url, source, item, settings) {
+  const plain = { url, tagged: false };
+  if (!DW_AFFILIATE_ENABLED) return plain;
+  if (!dwAffiliateActive(settings)) return plain;
+  if (source !== "alert" && source !== "watch") return plain;
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return plain;
+  if (!dwHasPriceBenefit(item)) return plain;
+  if (dwHasAffiliateTag(url)) return plain;
+  return { url: dwSovrnRedirect(url), tagged: true };
+}
+
+// Convenience for UI handlers: loads settings, opens nothing itself.
+async function dwResolveOpenUrl(url, source, item) {
+  if (!DW_AFFILIATE_ENABLED) return { url, tagged: false };
+  let settings = null;
+  try { settings = await dwLoadSettings(); } catch { settings = null; }
+  return dwAffiliateOpenUrl(url, source, item, settings);
+}
+
+// Sneaker drop alert (0.9.3). Two modes, picked from what the user clicked:
+// (a) listing/calendar page: the clicked element has no availability wording, so
+//     watch it as text and alert when it starts containing the shoe name.
+// (b) product page: the clicked element (or the selected size/colorway) reports
+//     availability, so alert when it becomes available; the 0.9.0 variant-stock
+//     check also alerts when the selected size/colorway comes back in stock.
+// Watches from this template share the "Sneaker drop" group so several
+// retailers for the same drop sit together. We alert, you buy.
+function dwSneakerDropSetup(obs) {
+  const o = obs || {};
+  const avail = o.availability || dwAvailabilityFromText(o.text);
+  const variantKnown = o.variantStock === "in" || o.variantStock === "out";
+  if (avail || variantKnown)
+    return { mode: "product", watchType: "availability", condition: { kind: "available" } };
+  return { mode: "listing", watchType: "text", condition: { kind: "contains", text: "" } };
+}
+const DW_SNEAKER_DROP_GROUP = "Sneaker drop";
+
 if (typeof module !== "undefined" && module.exports)
   module.exports = {
     DW_HISTORY_MAX, DW_SETTINGS_DEFAULT, DW_CHECK_FREQS,
@@ -1829,5 +2000,9 @@ if (typeof module !== "undefined" && module.exports)
     dwBreadcrumbsFromHtml, dwDealScoreV2, dwVariantStockFromHtml,
     dwHealthSummary, dwTemplateGallery, dwTemplateCategory,
     dwTemplateCategories, dwParseCsvRows, dwParseCompetitorImport,
-    dwCompetitorImportItems
+    dwCompetitorImportItems,
+    dwPinnedFirst, dwPinnedTemplatesFirst, dwSanitizePinnedTemplates, dwMigrateTemplateId, dwMigrateItemTemplateIds, DW_TEMPLATE_ID_MIGRATIONS, dwLoadPinnedTemplates, dwTogglePinnedTemplate,
+    dwSneakerDropSetup, DW_SNEAKER_DROP_GROUP,
+    DW_AFFILIATE_ENABLED, DW_SOVRN_PUBLISHER_ID, DW_AFFILIATE_TOOLTIP,
+    dwAffiliateActive, dwHasAffiliateTag, dwHasPriceBenefit, dwAffiliateOpenUrl, dwResolveOpenUrl
   };

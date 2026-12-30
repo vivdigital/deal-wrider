@@ -1,6 +1,6 @@
 // Deal Wrider popup.
 const $ = id => document.getElementById(id);
-let items = {}, settings, tab = null, found = null, currentId = null, customTemplates = [];
+let items = {}, settings, tab = null, found = null, currentId = null, customTemplates = [], pinnedTemplates = [];
 function itemCurrency(item) { return (item && item.currency) || (found && found.currency) || "USD"; }
 async function init() {
   items = await dwLoadItems();
@@ -15,7 +15,14 @@ async function init() {
   $("quiet-start").value = settings.quietStart || "22:00";
   $("quiet-end").value = settings.quietEnd || "07:00";
   $("vacation-mode").checked = !!settings.vacationMode;
+  // Affiliate toggle is only shown when the kill switch is on.
+  if (DW_AFFILIATE_ENABLED) {
+    $("affiliate-row").hidden = false;
+    $("affiliate-hint").hidden = false;
+    $("affiliate-links").checked = settings.affiliateLinks === true;
+  }
   customTemplates = await dwLoadCustomTemplates();
+  pinnedTemplates = await dwLoadPinnedTemplates();
   renderTemplates(); bindOnboarding();
   const openDash = () => chrome.tabs.create({ url: chrome.runtime.getURL("dashboard.html") });
   $("open-dashboard").onclick = openDash;
@@ -123,7 +130,7 @@ function renderTracked() {
   const list = $("item-list");
   list.replaceChildren();
   const q = ($("search").value || "").toLowerCase();
-  const all = dwSortItems(Object.values(items), "added");
+  const all = dwPinnedFirst(dwSortItems(Object.values(items), "added"), i => i.pinned === true);
   $("tracked-count").textContent = all.length ? String(all.length) : "";
   const shown = all.filter(i => i.title.toLowerCase().includes(q) || i.host.includes(q) ||
     (i.group || "").toLowerCase().includes(q));
@@ -137,7 +144,10 @@ function renderTracked() {
     if (image) { const img = document.createElement("img"); img.src = image; li.appendChild(img); }
     const meta = document.createElement("div"); meta.className = "meta";
     const t = document.createElement("div"); t.className = "t"; t.textContent = item.title; t.title = item.title;
-    t.onclick = () => chrome.tabs.create({ url: item.url });
+    if (DW_AFFILIATE_ENABLED && dwAffiliateOpenUrl(item.url, "watch", item, settings).tagged)
+      t.title = DW_AFFILIATE_TOOLTIP;
+    t.onclick = async () => chrome.tabs.create({
+      url: DW_AFFILIATE_ENABLED ? (await dwResolveOpenUrl(item.url, "watch", item)).url : item.url });
     const sub = document.createElement("div"); sub.className = "sub";
     const bits = [item.host];
     if (item.watchType && item.watchType !== "price")
@@ -168,6 +178,23 @@ function renderTracked() {
       change.textContent = (delta > 0 ? "+" : "") + delta + "%";
       now.appendChild(change);
     }
+    const pin = document.createElement("button");
+    const isPinned = item.pinned === true;
+    pin.className = "pin-btn" + (isPinned ? " pinned" : "");
+    pin.textContent = isPinned ? "★" : "☆";
+    pin.title = isPinned ? "Unpin from the top" : "Pin to the top";
+    pin.setAttribute("aria-pressed", String(isPinned));
+    pin.setAttribute("aria-label", (isPinned ? "Unpin " : "Pin ") + item.title);
+    pin.onclick = async () => {
+      items = await dwLoadItems();
+      if (items[item.id]) {
+        if (items[item.id].pinned === true) delete items[item.id].pinned;
+        else items[item.id].pinned = true;
+        await dwSaveItems(items);
+      }
+      items = await dwLoadItems();
+      renderTracked();
+    };
     const remove = document.createElement("button");
     remove.textContent = "✕"; remove.title = "Stop tracking";
     remove.onclick = async () => {
@@ -176,7 +203,8 @@ function renderTracked() {
       await dwSaveItems(items);
       renderTracked(); renderProduct();
     };
-    li.append(meta, now, remove);
+    li.append(meta, now, pin, remove);
+    if (isPinned) li.classList.add("pinned");
     list.appendChild(li);
   }
 }
@@ -282,14 +310,15 @@ function bindSettings() {
       quietEnabled: $("quiet-enabled").checked,
       quietStart: $("quiet-start").value,
       quietEnd: $("quiet-end").value,
-      vacationMode: $("vacation-mode").checked
+      vacationMode: $("vacation-mode").checked,
+      ...(DW_AFFILIATE_ENABLED ? { affiliateLinks: $("affiliate-links").checked } : {})
     });
     await dwSaveSettings(settings);
   };
   $("check-hours").onchange = save;
   $("drop-percent").onchange = save;
   $("notifications").onchange = save;
-  for (const id of ["alert-mode", "quiet-enabled", "quiet-start", "quiet-end", "vacation-mode"])
+  for (const id of ["alert-mode", "quiet-enabled", "quiet-start", "quiet-end", "vacation-mode", ...(DW_AFFILIATE_ENABLED ? ["affiliate-links"] : [])])
     $(id).onchange = save;
   $("flush-digest").onclick = async e => {
     e.target.disabled = true;
@@ -406,7 +435,7 @@ function renderTemplates() {
   const list = $("template-list");
   if (!list) return;
   list.replaceChildren();
-  for (const t of dwAllTemplates(customTemplates)) {
+  for (const t of dwPinnedTemplatesFirst(dwAllTemplates(customTemplates), pinnedTemplates)) {
     const row = document.createElement("div");
     row.className = "template-row";
     const head = document.createElement("div");
@@ -437,6 +466,15 @@ function renderTemplates() {
       open.onclick = () => chrome.tabs.create({ url: t.suggestedUrl });
       row.appendChild(open);
     }
+    const pinnedTpl = pinnedTemplates.includes(t.id);
+    const pinTpl = document.createElement("button");
+    pinTpl.className = "pin-btn" + (pinnedTpl ? " pinned" : "");
+    pinTpl.textContent = pinnedTpl ? "Unpin" : "Pin";
+    pinTpl.setAttribute("aria-pressed", String(pinnedTpl));
+    pinTpl.setAttribute("aria-label", (pinnedTpl ? "Unpin template " : "Pin template ") + t.name);
+    pinTpl.onclick = async () => { pinnedTemplates = await dwTogglePinnedTemplate(t.id); renderTemplates(); };
+    row.appendChild(pinTpl);
+    if (pinnedTpl) row.classList.add("pinned");
     list.appendChild(row);
   }
 }

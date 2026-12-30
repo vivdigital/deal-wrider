@@ -516,6 +516,7 @@
         pick: { id, url: location.href, host: location.hostname, title: document.title,
           canonicalUrl: canonicalUrl(),
           selector, contextTitle, watchType, obs,
+          variantStock: variantStockFromDom(),
           preset: preset ? { id: preset.id || null, condition: preset.condition || null,
             checkFreq: preset.checkFreq || null,
             confirmChange: typeof preset.confirmChange === "boolean" ? preset.confirmChange : null } : null }

@@ -3,6 +3,24 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.3] - 2026-12-30
+
+### Added
+
+- Sneaker drop alert template. On a release list or calendar it watches the clicked list as text and alerts when it starts containing the shoe name (set under Contains on the dashboard). On a product page it alerts when the clicked element or your selected size/colorway becomes available, using the existing variant-stock check. Checks run on turbo (every 15 minutes). Watches made from this template share a "Sneaker drop" group so several retailers sit together.
+- Price drop - any store template: a generic price-drop watch for any store.
+- Pin toggle on template cards in the dashboard and popup. Pinned templates show first, in the order they were pinned, then the default order. Pins are stored in chrome.storage.local and survive reloads and updates. Nothing is pinned by default.
+- Pin toggle on watches (dashboard cards and the popup Tracked list). Pinned watches show in a Pinned section at the top of the dashboard and first in the popup Tracked list.
+- Affiliate link hook behind a kill switch that is off by default, with an empty publisher ID slot. While off, every open action uses the stored URL unchanged.
+- Settings toggle "Support Wrider with affiliate links on deal clicks" (off by default), shown only when the kill switch is on, plus a tooltip on opens that would use an affiliate link.
+
+### Changed
+
+- Templates: exactly 12 cards in this order: Amazon price + stock, Sneaker drop alert, Ticket on-sale, Restock alert, Flight fare, Promo-stack deal, Hotel rate, Grocery staple, Appointment/permit opening, Broadway lottery, Met Opera rush, Price drop - any store.
+- Restock alert absorbs Sneaker size restock (select your size/colorway first to watch just that variant). Appointment/permit opening absorbs Permit / registration opening.
+- Watches that reference the retired template IDs `sneaker-variant-restock` and `permit-opening` are pointed at the absorbing template when loaded. Their other settings are unchanged. Custom templates are unchanged.
+- Dashboard cards use a 1px #2e2e2e border.
+
 ## [0.9.2] - 2026-12-30
 
 ### Changed

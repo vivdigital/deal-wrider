@@ -370,7 +370,12 @@ chrome.notifications.onClicked.addListener(async id => {
   if (!id.startsWith("dw-")) return;
   const items = await dwLoadItems();
   const item = items[id.slice(3)];
-  if (item) chrome.tabs.create({ url: item.url });
+  if (!item) return;
+  // Alert notification click: tagged only if the affiliate hook is active and
+  // the watched item has a real price benefit. Otherwise the stored URL.
+  let url = item.url;
+  if (DW_AFFILIATE_ENABLED) url = (await dwResolveOpenUrl(item.url, "alert", item)).url;
+  chrome.tabs.create({ url });
 });
 async function updateBadge(items) {
   items = items || await dwLoadItems();
@@ -524,6 +529,18 @@ async function savePickedWatch(pick) {
       pendingSnapshot: null, elementTag: obs.tag,
       history: [point]
     };
+    if (preset && preset.id === "sneaker-drop") {
+      const setup = dwSneakerDropSetup({ text: obs.text, availability: obs.availability,
+        variantStock: p.variantStock });
+      const drop = items[id];
+      drop.watchType = setup.watchType;
+      drop.condition = setup.condition;
+      drop.dropMode = setup.mode;
+      drop.checkFreq = "turbo";
+      if (!drop.group) drop.group = DW_SNEAKER_DROP_GROUP;
+      if (setup.mode === "product" && (p.variantStock === "in" || p.variantStock === "out"))
+        drop.variantStock = p.variantStock;
+    }
   }
   await dwSaveItems(items);
   return { ok: true, id, existing, conditionText: existing ? null : dwConditionText(items[id]) };

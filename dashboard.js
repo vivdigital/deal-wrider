@@ -1,6 +1,6 @@
 // Deal Wrider dashboard: full-page cards, sorting, groups.
 const $ = id => document.getElementById(id);
-let items = {}, alerts = [], settings = null, customTemplates = [];
+let items = {}, alerts = [], settings = null, customTemplates = [], pinnedTemplates = [];
 const selected = new Set();
 
 async function init() {
@@ -8,6 +8,7 @@ async function init() {
   alerts = await dwLoadAlerts();
   settings = await dwLoadSettings();
   customTemplates = await dwLoadCustomTemplates();
+  pinnedTemplates = await dwLoadPinnedTemplates();
   bindBulk(); bindTemplatesIo(); bindKeyboard(); bindGallery(); bindCompetitorImport();
   $("vacation").onclick = async () => {
     settings = await dwLoadSettings();
@@ -30,6 +31,7 @@ async function init() {
     if (area === "local" && c.dwItems) { items = await dwLoadItems(); render(); }
     if (area === "local" && c.dwAlerts) { alerts = await dwLoadAlerts(); renderAlerts(); renderStats(); }
     if (area === "local" && c.dwTemplates) { customTemplates = await dwLoadCustomTemplates(); renderTemplates(); }
+    if (area === "local" && c.dwPinnedTemplates) { pinnedTemplates = await dwLoadPinnedTemplates(); renderTemplates(); }
   });
   $("alerts-read").onclick = async () => {
     await chrome.runtime.sendMessage({ type: "dw-alerts-read" }).catch(() => {});
@@ -219,7 +221,8 @@ function renderHealth() {
     };
     const open = document.createElement("button");
     open.textContent = "Open";
-    open.onclick = () => chrome.tabs.create({ url: item.url });
+    affiliateTitle(open, item.url, "watch", item);
+    open.onclick = async () => chrome.tabs.create({ url: await openUrlFor(item.url, "watch", item) });
     li.append(repick, open);
     list.appendChild(li);
   }
@@ -229,7 +232,7 @@ function renderTemplates() {
   grid.replaceChildren();
   const query = ($("template-search") && $("template-search").value) || "";
   const category = ($("template-category") && $("template-category").value) || "all";
-  const shown = dwTemplateGallery(customTemplates, query, category);
+  const shown = dwPinnedTemplatesFirst(dwTemplateGallery(customTemplates, query, category), pinnedTemplates);
   if (!shown.length) {
     const p = document.createElement("p"); p.className = "hint";
     p.textContent = "No templates match — try another search or category.";
@@ -270,6 +273,12 @@ function renderTemplates() {
       howBtn.setAttribute("aria-expanded", String(!howPanel.hidden));
     };
     actions.appendChild(howBtn);
+    const isPinned = pinnedTemplates.includes(t.id);
+    if (isPinned) el.classList.add("pinned");
+    actions.appendChild(pinButton(isPinned, "template: " + t.name, async () => {
+      pinnedTemplates = await dwTogglePinnedTemplate(t.id);
+      renderTemplates();
+    }));
     el.append(h, desc, meta, actions, howPanel);
     grid.appendChild(el);
   }
@@ -286,7 +295,12 @@ function renderAlerts() {
     li.textContent = `${when} — ${a.title}: ${a.reason}` +
       (a.before && a.after ? ` (${a.before} → ${a.after})` : "");
     li.title = a.url || "";
-    li.onclick = () => { if (a.url) chrome.tabs.create({ url: a.url }); };
+    const alertItem = a.itemId ? items[a.itemId] : null;
+    if (a.url) affiliateTitle(li, a.url, "alert", alertItem);
+    li.onclick = async () => {
+      if (!a.url) return;
+      chrome.tabs.create({ url: await openUrlFor(a.url, "alert", alertItem) });
+    };
     list.appendChild(li);
   }
 }
@@ -346,6 +360,27 @@ async function saveField(id, patch) {
   items = await dwLoadItems();
   render();
 }
+// 0.9.3 affiliate hook: returns the URL to open. Unchanged unless the hook is
+// active and this is an alert/watch open with a real price benefit.
+async function openUrlFor(url, source, item) {
+  if (!DW_AFFILIATE_ENABLED) return url;
+  return (await dwResolveOpenUrl(url, source, item)).url;
+}
+function affiliateTitle(el, url, source, item) {
+  if (!DW_AFFILIATE_ENABLED) return;
+  if (dwAffiliateOpenUrl(url, source, item, settings).tagged) el.title = DW_AFFILIATE_TOOLTIP;
+}
+function pinButton(pinned, label, onToggle) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "pin-btn" + (pinned ? " pinned" : "");
+  b.textContent = pinned ? "Unpin" : "Pin";
+  b.setAttribute("aria-pressed", String(!!pinned));
+  b.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + label);
+  b.title = pinned ? "Unpin from the top" : "Pin to the top";
+  b.onclick = onToggle;
+  return b;
+}
 function badge(text, cls) {
   const el = document.createElement("span");
   el.className = "badge" + (cls ? " " + cls : "");
@@ -374,7 +409,8 @@ function card(item, cheapestId) {
   const head = document.createElement("div");
   const title = document.createElement("div");
   title.className = "title"; title.textContent = item.title; title.title = item.title;
-  title.onclick = () => chrome.tabs.create({ url: item.url });
+  affiliateTitle(title, item.url, "watch", item);
+  title.onclick = async () => chrome.tabs.create({ url: await openUrlFor(item.url, "watch", item) });
   const host = document.createElement("div");
   host.className = "host";
   host.textContent = item.host + (item.lastChecked
@@ -454,7 +490,10 @@ function card(item, cheapestId) {
 
   const controls = document.createElement("div"); controls.className = "controls";
   const open = document.createElement("button"); open.textContent = "Open";
-  open.onclick = () => chrome.tabs.create({ url: item.url });
+  affiliateTitle(open, item.url, "watch", item);
+  open.onclick = async () => chrome.tabs.create({ url: await openUrlFor(item.url, "watch", item) });
+  const pin = pinButton(item.pinned === true, "watch: " + item.title,
+    () => saveField(item.id, { pinned: !(item.pinned === true) }));
   const copyLink = document.createElement("button"); copyLink.textContent = "Copy clean link";
   copyLink.title = "Copy this watch link without tracking parameters";
   copyLink.setAttribute("aria-label", "Copy clean link: " + item.title);
@@ -563,9 +602,9 @@ function card(item, cheapestId) {
     confirmBox.title = "Require the change to persist across two checks before alerting";
     confirmBox.onchange = () => saveField(item.id, { confirmChange: confirmBox.checked });
     confirmLabel.append(confirmBox, document.createTextNode(" double-check"));
-    controls.append(open, copyLink, check, pauseBtn, freq, condSel, condVal, confirmLabel, repick, saveTpl, remove);
+    controls.append(open, copyLink, check, pin, pauseBtn, freq, condSel, condVal, confirmLabel, repick, saveTpl, remove);
   } else {
-    controls.append(open, copyLink, check, pauseBtn, targetLabel, freq, group, units, repick, saveTpl, remove);
+    controls.append(open, copyLink, check, pin, pauseBtn, targetLabel, freq, group, units, repick, saveTpl, remove);
   }
   // Anti-noise v2 controls (all watch types)
   const noise = document.createElement("div");
@@ -617,7 +656,21 @@ function render() {
   $("empty").hidden = all.length > 0;
   const board = $("board");
   board.replaceChildren();
-  const { groups, ungrouped } = dwGroupItems(shown);
+  const pinnedWatches = shown.filter(i => i.pinned === true);
+  const restShown = shown.filter(i => i.pinned !== true);
+  if (pinnedWatches.length) {
+    const h = document.createElement("h2");
+    h.className = "group-name pinned-head"; h.textContent = "Pinned ";
+    const hint = document.createElement("span");
+    hint.className = "hint"; hint.textContent = "(" + pinnedWatches.length + ")";
+    h.appendChild(hint);
+    board.appendChild(h);
+    const grid = document.createElement("div");
+    grid.className = "grid pinned-grid";
+    for (const item of dwSortItems(pinnedWatches, mode)) grid.appendChild(card(item, null));
+    board.appendChild(grid);
+  }
+  const { groups, ungrouped } = dwGroupItems(restShown);
   for (const group of groups) {
     const h = document.createElement("h2");
     h.className = "group-name";
@@ -633,7 +686,7 @@ function render() {
     board.appendChild(grid);
   }
   if (ungrouped.length) {
-    if (groups.length) {
+    if (groups.length || pinnedWatches.length) {
       const h = document.createElement("h2");
       h.className = "group-name"; h.textContent = "Ungrouped";
       board.appendChild(h);
