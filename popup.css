@@ -172,3 +172,41 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border-radius
   max-width: calc(100vw - 32px); overflow-wrap: anywhere; z-index: 50;
 }
 .dw-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* Compact popup (0.9.1): This product fits ~600px without scrolling */
+body { padding: 10px 12px 12px; line-height: 1.35; }
+header { gap: 8px; }
+header h1.brand { font-size: 17px; line-height: 1.15; }
+header p { font-size: 11px; line-height: 1.25; }
+#tagline { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+#site-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+#open-dashboard { padding: 5px 9px; }
+.tabs { margin-top: 8px; }
+.tabs button { padding: 5px 4px; }
+.tab-page { min-height: 0; }
+.product { gap: 9px; margin-top: 9px; align-items: flex-start; }
+.product img { width: 52px; height: 52px; }
+#p-title { -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; }
+.price { font-size: 19px; margin-top: 2px; line-height: 1.2; }
+.hint { margin-top: 2px; font-size: 11.5px; }
+.field { margin: 8px 0; }
+.field input[type="number"], .field input[type="text"], .field select { padding: 5px 7px; }
+.more-options { margin: 2px 0 4px; border-top: 1px solid #1f1f1f; padding-top: 6px; }
+.more-options summary { cursor: pointer; color: #b5b5b5; font-size: 12px; padding: 2px 0; list-style: none; }
+.more-options summary::-webkit-details-marker { display: none; }
+.more-options summary::before { content: "▸ "; color: #ff3131; }
+.more-options[open ] summary::before { content: "▾ "; }
+.more-options .field { margin: 7px 0; }
+.row { margin: 6px 0; }
+.buttons { gap: 6px; }
+.buttons button { padding: 6px 9px; }
+#tab-product .buttons { display: flex; }
+#track { flex: 1; padding: 8px 10px; font-size: 13px; }
+#copy-clean-link, #pick-watch-2 { flex: 1; white-space: nowrap; }
+#chart { margin-top: 7px; height: 56px; }
+#p-stats:empty { display: none; }
+/* Forge review fix: the nowrap tagline/site name made the header text column refuse to
+   shrink, pushing the Dashboard button ~36px past the 320px popup and adding a horizontal scrollbar. */
+header > div { min-width: 0; }
+#tagline, #site-name { max-width: 100%; }
+#open-dashboard { flex: none; }

@@ -3,6 +3,15 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-30
+
+### Changed
+
+- Compact popup: secondary fields (frequency, group, units) behind "More options", tighter header/product row/buttons; default view fits without a scrollbar.
+- Compact dashboard: template "Use:" text behind a How to use button next to Open site, denser template grid, one-line header stats, collapsible onboarding/import sections.
+- Fix (Forge review): popup header overflowed the 320px popup by ~36px (Dashboard button pushed off the edge, horizontal scrollbar) because the nowrap tagline kept the header text column from shrinking.
+- Renumber note: popup/dashboard tightening was briefly versioned 0.9.1/0.9.2 on a side branch; Forge's crimson icons took 0.9.1 on main, so this combined tightening ships as 0.9.2.
+
 ## [0.9.1] - 2026-12-29
 
 ### Changed
