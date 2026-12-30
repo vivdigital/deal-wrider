@@ -3,16 +3,13 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-30
+
+### Changed
+
+- **Tighter popup.** The This product tab now fits without a scrollbar at standard popup height: compact header with a one-line tagline, smaller product row, and secondary fields (check frequency, group, units in pack) collapsed behind a "More options" expander. Price, target, Track, Copy clean link, and Watch anything else stay visible up front.
+
 ## [0.9.0] - 2026-12-29
-
-### Fixed (Forge review)
-
-- Existing 0.8.6 page watches stay recognized in the popup when the page shows a variant that is not in the URL (no duplicate watch, no "Track" on an already tracked product).
-- Variant stock now reports "in" for a selected variant that is not sold out, so a restock of your variant can be detected (it previously only ever reported "out").
-- A promo that appears or ends while the listed price stays the same is now recorded and judged for target/drop alerts.
-- Copy clean link ignores a rel=canonical that points at a different site.
-- Competitor import only treats real ASIN shapes as ASINs, so ordinary 10-letter words are not turned into product watches.
-- README no longer lists store names.
 
 ### Added
 

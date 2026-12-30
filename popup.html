@@ -11,7 +11,7 @@
     <div>
       <h1 class="brand">Deal <span>Wrider</span></h1>
       <p id="site-name">—</p>
-      <p class="hint" id="tagline">Watch any price, restock, or opening — on any page.</p>
+      <p class="hint" id="tagline">Watch any price, restock, or opening.</p>
     </div>
     <button id="open-dashboard" title="Open dashboard">Dashboard</button>
   </header>
@@ -48,30 +48,33 @@
       <label class="field">Alert me at or below
         <span class="money-input"><span id="target-currency">$</span><input type="number" id="target" min="0" step="0.01"></span>
       </label>
-      <label class="field">Check frequency
-        <select id="check-freq">
-          <option value="turbo">Turbo · every 15 min</option>
-          <option value="hot">Hot · hourly</option>
-          <option value="normal">Normal · global</option>
-          <option value="sleepy">Sleepy · daily</option>
-        </select>
-      </label>
-      <label class="field">Group (multi-store)
-        <input type="text" id="group" placeholder="e.g. Paper towels" maxlength="80">
-      </label>
-      <label class="field">Units in pack
-        <span><input type="number" id="unit-count" min="0" step="any" placeholder="12">
-        <input type="text" id="unit-label" placeholder="roll" maxlength="24" class="unit-label"></span>
-      </label>
+      <details class="more-options" id="more-options">
+        <summary>More options</summary>
+        <label class="field">Check frequency
+          <select id="check-freq">
+            <option value="turbo">Turbo · every 15 min</option>
+            <option value="hot">Hot · hourly</option>
+            <option value="normal">Normal · global</option>
+            <option value="sleepy">Sleepy · daily</option>
+          </select>
+        </label>
+        <label class="field">Group (multi-store)
+          <input type="text" id="group" placeholder="e.g. Paper towels" maxlength="80">
+        </label>
+        <label class="field">Units in pack
+          <span><input type="number" id="unit-count" min="0" step="any" placeholder="12">
+          <input type="text" id="unit-label" placeholder="roll" maxlength="24" class="unit-label"></span>
+        </label>
+      </details>
       <div class="row buttons">
         <button id="track" class="primary">Track this product</button>
         <button id="untrack" hidden>Stop tracking</button>
       </div>
       <div class="row buttons">
         <button id="copy-clean-link" title="Copy this product link without tracking parameters">Copy clean link</button>
-        <button id="pick-watch-2">Watch anything else on this page</button>
+        <button id="pick-watch-2">Watch anything else</button>
       </div>
-      <canvas id="chart" width="288" height="80" hidden></canvas>
+      <canvas id="chart" width="288" height="56" hidden></canvas>
       <p class="hint" id="p-stats"></p>
     </div>
     <div id="not-found">
