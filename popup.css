@@ -210,3 +210,12 @@ header p { font-size: 11px; line-height: 1.25; }
 header > div { min-width: 0; }
 #tagline, #site-name { max-width: 100%; }
 #open-dashboard { flex: none; }
+
+/* 0.9.3 pins */
+.pin-btn { background: #1f1f1f; color: #b5b5b5; border: 1px solid #2e2e2e; border-radius: 8px; padding: 2px 7px; cursor: pointer; font: inherit; font-size: 12px; }
+.pin-btn:hover { background: #242424; color: #f5f5f5; }
+.pin-btn.pinned { color: #f5f5f5; border-color: #87161c; }
+.template-row.pinned .t::after { content: " · pinned"; color: #9a9a9a; font-weight: 400; font-size: 11px; }
+#item-list li.pinned .t::after { content: " · pinned"; color: #9a9a9a; font-weight: 400; font-size: 11px; }
+.affiliate-row { display: block; margin-top: 8px; }
+.affiliate-row[hidden], #affiliate-hint[hidden] { display: none; }
