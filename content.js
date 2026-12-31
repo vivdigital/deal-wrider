@@ -44,9 +44,18 @@
   function promoFromDom() {
     const els = document.querySelectorAll(
       "[class*='promo' i], [class*='coupon' i], [data-testid*='promo' i], [id*='promo' i]");
+    const priceEl = document.querySelector("[itemprop='price'], .a-price, [class*='price' i], [data-testid*='price' i]");
     for (const el of els) {
       if (!isVisibleEl(el)) continue;
-      const promo = dwParsePromoText(el.innerText || el.textContent || "");
+      const text = el.innerText || el.textContent || "";
+      if (dwPromoIsSignupOffer(text)) continue;
+      if (priceEl && el !== priceEl && !priceEl.contains(el) && !el.contains(priceEl)) {
+        const a = priceEl.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        const dist = Math.abs(a.top - b.top) + Math.abs(a.left - b.left) / 2;
+        if (dist > 700) continue;
+      }
+      const promo = dwParsePromoText(text);
       if (promo && (promo.percent || promo.amount)) return promo;
     }
     const body = (document.body && document.body.innerText || "").slice(0, 30000);
@@ -426,6 +435,8 @@
         pick: { id, url: location.href, host: location.hostname, title: document.title,
           canonicalUrl: canonicalUrl(),
           selector, contextTitle, price, stock, coupon,
+          currency: dwDetectCurrency((document.querySelector('meta[property="product:price:currency"], meta[property="og:price:currency"]') || {}).content || "") ||
+            dwDetectCurrency((document.body && document.body.innerText || "").slice(0, 4000)) || "USD",
           promo: promoFromDom(), variantStock: variantStockFromDom(),
           category: categoryFromDom() }
       }).then(res => {
@@ -494,6 +505,15 @@
       const selector = uniqueSelector(el);
       const contextTitle = contextTitleFor(el);
       const watchType = (preset && preset.watchType) || dwInferWatchType(obs.text);
+      let shoeName = null;
+      if (preset && preset.id === "sneaker-drop" && !(preset && preset.repickId)) {
+        const setup = dwSneakerDropSetup({ text: obs.text, availability: obs.availability,
+          variantStock: variantStockFromDom() });
+        if (setup.mode === "listing") {
+          const answer = window.prompt("Which shoe should this release list watch for?");
+          if (answer && answer.trim()) shoeName = answer.trim().slice(0, 200);
+        }
+      }
       cleanup();
       if (preset && preset.repickId) {
         chrome.runtime.sendMessage({
@@ -517,6 +537,10 @@
           canonicalUrl: canonicalUrl(),
           selector, contextTitle, watchType, obs,
           variantStock: variantStockFromDom(),
+          shoeName,
+          currency: dwDetectCurrency(obs.text) ||
+            dwDetectCurrency((document.querySelector('meta[property="product:price:currency"], meta[property="og:price:currency"]') || {}).content || "") ||
+            dwDetectCurrency((document.body && document.body.innerText || "").slice(0, 4000)) || "USD",
           preset: preset ? { id: preset.id || null, condition: preset.condition || null,
             checkFreq: preset.checkFreq || null,
             confirmChange: typeof preset.confirmChange === "boolean" ? preset.confirmChange : null } : null }

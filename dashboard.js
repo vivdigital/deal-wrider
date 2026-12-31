@@ -344,7 +344,8 @@ function drawChart(canvas, item) {
                          : 16 + (W - 32) * i / (pts.length - 1);
   const y = v => H - 20 - (H - 40) * (v - (min - pad)) / ((max + pad) - (min - pad));
   ctx.strokeStyle = "#ff3131"; ctx.lineWidth = 3; ctx.beginPath();
-  pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(p.price)) : ctx.moveTo(x(i), y(p.price)));
+  const pointValue = p => isFinite(p.price) ? p.price : p.value;
+  pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(pointValue(p))) : ctx.moveTo(x(i), y(pointValue(p))));
   ctx.stroke();
   ctx.fillStyle = "#ff3131";
   ctx.beginPath(); ctx.arc(x(pts.length - 1), y(prices[prices.length - 1]), 5, 0, 7); ctx.fill();
