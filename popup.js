@@ -110,7 +110,8 @@ function drawChart(item) {
   const { width: W, height: H } = canvas;
   ctx.clearRect(0, 0, W, H);
   const pts = item.history;
-  const prices = pts.map(p => p.price);
+  const pointValue = p => isFinite(p.price) ? p.price : p.value;
+  const prices = pts.map(pointValue);
   const min = Math.min(...prices), max = Math.max(...prices);
   const pad = (max - min) * 0.15 || 1;
   const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
@@ -118,7 +119,7 @@ function drawChart(item) {
                          : 8 + (W - 16) * i / (pts.length - 1);
   const y = v => H - 10 - (H - 20) * (v - (min - pad)) / ((max + pad) - (min - pad));
   ctx.strokeStyle = "#ff3131"; ctx.lineWidth = 2; ctx.beginPath();
-  pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(p.price)) : ctx.moveTo(x(i), y(p.price)));
+  pts.forEach((p, i) => i ? ctx.lineTo(x(i), y(pointValue(p))) : ctx.moveTo(x(i), y(pointValue(p))));
   ctx.stroke();
   if (item.targetPrice) {
     ctx.strokeStyle = "#4ade80"; ctx.setLineDash([4, 4]); ctx.beginPath();

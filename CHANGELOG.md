@@ -3,6 +3,25 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.5] - 2026-12-31
+
+### Fixed
+
+- Flight fare and Hotel rate watches alert on a drop again. An empty alert value was saved as 0.
+- Availability watches notice "Sold Out" changing to "Add to Bag" when the page also contains stock wording.
+- Footer and first-order or sign-up offers no longer count as a promo on the watched price.
+- A price rise is no longer reported as a new low just because a promo is present.
+- A number watch no longer alerts "now 0" when the watched number disappears.
+- Re-picking a price watch keeps the price, so a later drop can alert.
+- Turbo and Hot checks no longer skip a cycle because the previous check finished a few seconds after the tick.
+- Imported items that are already at or below their target alert on the first check.
+- Checks that use a multi-part selector read the picked element in the live tab.
+- Check now waits for a check that is already running, then runs.
+- A page that never responds times out, and each checked item is saved as soon as it finishes.
+- Euro prices such as €1.299 are read as thousands, and a picked price keeps its currency.
+- Charts for number watches draw the line.
+- The sneaker release-list watch asks for the shoe name when it is created.
+
 ## [0.9.4] - 2026-12-30
 
 ### Changed

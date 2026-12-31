@@ -55,10 +55,21 @@ cleanupCheckTabs();
 function extractFromHtml(html, host) {
   return dwExtractFromHtml(html, host);
 }
+const DW_FETCH_TIMEOUT_MS = 20000;
 async function checkViaFetch(item) {
-  const res = await fetch(item.url, { credentials: "include", redirect: "follow" });
-  if (!res.ok) return { ok: false, reason: "HTTP " + res.status };
-  const html = await res.text();
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), DW_FETCH_TIMEOUT_MS) : null;
+  let res, html;
+  try {
+    res = await fetch(item.url, { credentials: "include", redirect: "follow", signal: ctrl ? ctrl.signal : undefined });
+    if (!res.ok) return { ok: false, reason: "HTTP " + res.status };
+    html = await res.text();
+  } catch (e) {
+    const aborted = e && (e.name === "AbortError" || /abort/i.test(String(e.message || e)));
+    return { ok: false, reason: aborted ? "page timed out" : String(e && e.message || e) };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (/are you a robot|robot check|enter the characters you see|verify you are human/i.test(html.slice(0, 20000)))
     return { ok: false, reason: "bot check" };
   const details = dwExtractDetailsFromHtml(html, item.host);
@@ -155,8 +166,13 @@ async function checkItem(item) {
   const viaTab = await checkViaTab(item);
   return viaTab.ok ? viaTab : first;
 }
+let checkQueue = [];
 function checkAll(onlyId, manual) {
-  if (checking) return checking;
+  if (checking) {
+    return new Promise((resolve, reject) => {
+      checkQueue.push({ onlyId, manual, resolve, reject });
+    });
+  }
   checking = (async () => {
     const items = await dwLoadItems();
     const settings = await dwLoadSettings();
@@ -166,6 +182,8 @@ function checkAll(onlyId, manual) {
       if (!onlyId && item.paused) continue; // per-watch pause always respected
       if (!onlyId && !manual && !dwIsDue(item, settings)) continue;
       await new Promise(r => setTimeout(r, 800 + Math.random() * 1500));
+      const priceWatch = !item.watchType || item.watchType === "price";
+      const firstImportedCheck = !!item.importedFrom && !item.lastSuccessAt;
       const prevStock = item.stock || null;
       const prevVariantStock = item.variantStock || null;
       const prevPromo = item.promo || null;
@@ -177,7 +195,10 @@ function checkAll(onlyId, manual) {
       item.lastMethod = result.method || null;
       if (result.ok) { item.failStreak = 0; item.lastSuccessAt = item.lastChecked; }
       else item.failStreak = (item.failStreak || 0) + 1;
-      if (result.stock) item.stock = result.stock;
+      // Page-level stock describes the product, not a picked availability
+      // element. Applying it before comparison made a "Sold Out" element
+      // look already in stock when the page also said "Add to Bag".
+      if (result.stock && priceWatch) item.stock = result.stock;
       if (result.coupon !== undefined) item.coupon = result.coupon || null;
       if (result.promo !== undefined) item.promo = dwSanitizePromo(result.promo);
       if (result.variantStock) item.variantStock = result.variantStock;
@@ -185,7 +206,7 @@ function checkAll(onlyId, manual) {
       if (result.ok && item.watchType && item.watchType !== "price") {
         const ev = dwEvaluateWatch(item, {
           text: result.text, value: result.value,
-          stock: result.availability || result.stock
+          stock: result.availability || (priceWatch ? result.stock : null)
         });
         item.pendingSnapshot = ev.pending;
         if (ev.pending) {
@@ -211,8 +232,14 @@ function checkAll(onlyId, manual) {
         // Out-of-stock pages often hide price; still alert on return below.
       } else {
         item.lastError = null;
-        const prev = item.history[item.history.length - 1];
-        const prevLow = item.history.length ? Math.min(...item.history.map(h => h.price)) : null;
+        let prev = item.history[item.history.length - 1];
+        if (prev && !(isFinite(prev.price) && prev.price > 0)) {
+          // A re-pick used to store a point with no price. Compare against
+          // the last point that actually has a price.
+          prev = [...item.history].reverse().find(h => isFinite(h.price) && h.price > 0) || null;
+        }
+        const priced = item.history.filter(h => isFinite(h.price) && h.price > 0);
+        const prevLow = priced.length ? Math.min(...priced.map(h => h.price)) : null;
         const changedPrice = !prev || prev.price !== result.price;
         const stale = prev && Date.now() - prev.t > 20 * 3600 * 1000;
         const effNow = dwEffectivePrice(result.price, item.promo || item.coupon);
@@ -222,7 +249,7 @@ function checkAll(onlyId, manual) {
           : null;
         const effChanged = !!prev && effNow != null && prevEffKnown != null &&
           Math.abs(effNow - prevEffKnown) > 0.004;
-        if (changedPrice || stale || effChanged) {
+        if (changedPrice || stale || effChanged || firstImportedCheck) {
           const point = { t: Date.now(), price: result.price };
           if (result.stock) point.stock = result.stock;
           if (result.coupon) point.coupon = result.coupon;
@@ -231,11 +258,12 @@ function checkAll(onlyId, manual) {
           if (item.variantStock) point.variantStock = item.variantStock;
           item.history.push(point);
           item.history = dwCapHistory(item.history);
-          if (changedPrice || effChanged)
+          if (changedPrice || effChanged || firstImportedCheck)
             await maybeAlert(item, prev && prev.price, result.price, settings, prevLow,
               { promo: item.promo, effectivePrice: effNow,
                 prevEffectivePrice: prev ? dwEffectivePrice(prev.price, prevPromo || prev.coupon) : null,
-                prevVariantStock, variantStock: item.variantStock });
+                prevVariantStock, variantStock: item.variantStock,
+                firstImportedCheck });
         }
       }
       if (prevVariantStock === "out" && item.variantStock === "in")
@@ -246,35 +274,46 @@ function checkAll(onlyId, manual) {
       else if (prevStock === "out" && item.stock === "in" && (!item.watchType || item.watchType === "price" || item.watchType === "stock"))
         await maybeBackInStock(item, settings);
       touched[item.id] = item;
+      await persistChecked({ [item.id]: item });
     }
     if (Object.keys(touched).length) {
       const fresh = await dwLoadItems();
-      for (const [id, checked] of Object.entries(touched)) {
-        if (!fresh[id]) continue;
-        fresh[id].history = dwCapHistory(checked.history);
-        fresh[id].lastChecked = checked.lastChecked;
-        fresh[id].lastError = checked.lastError;
-        fresh[id].stock = checked.stock;
-        fresh[id].coupon = checked.coupon;
-        fresh[id].promo = checked.promo || null;
-        fresh[id].variantStock = checked.variantStock || null;
-        if (checked.category) fresh[id].category = checked.category;
-        fresh[id].snapshot = checked.snapshot;
-        fresh[id].value = checked.value;
-        fresh[id].pendingSnapshot = checked.pendingSnapshot;
-        fresh[id].failStreak = checked.failStreak || 0;
-        fresh[id].lastCheckMs = checked.lastCheckMs;
-        fresh[id].lastMethod = checked.lastMethod;
-        fresh[id].lastSuccessAt = checked.lastSuccessAt;
-      }
-      await dwSaveItems(fresh);
       updateBadge(fresh);
       return fresh;
     }
     updateBadge(items);
     return items;
-  })().finally(() => { checking = null; });
+  })().finally(() => {
+    checking = null;
+    const next = checkQueue.shift();
+    if (next) {
+      checkAll(next.onlyId, next.manual).then(next.resolve, next.reject);
+    }
+  });
   return checking;
+}
+async function persistChecked(touched) {
+  const fresh = await dwLoadItems();
+  for (const [id, checked] of Object.entries(touched)) {
+    if (!fresh[id]) continue;
+    fresh[id].history = dwCapHistory(checked.history);
+    fresh[id].lastChecked = checked.lastChecked;
+    fresh[id].lastError = checked.lastError;
+    fresh[id].stock = checked.stock;
+    fresh[id].coupon = checked.coupon;
+    fresh[id].promo = checked.promo || null;
+    fresh[id].variantStock = checked.variantStock || null;
+    if (checked.category) fresh[id].category = checked.category;
+    if (checked.currency) fresh[id].currency = checked.currency;
+    fresh[id].snapshot = checked.snapshot;
+    fresh[id].value = checked.value;
+    fresh[id].pendingSnapshot = checked.pendingSnapshot;
+    fresh[id].failStreak = checked.failStreak || 0;
+    fresh[id].lastCheckMs = checked.lastCheckMs;
+    fresh[id].lastMethod = checked.lastMethod;
+    fresh[id].lastSuccessAt = checked.lastSuccessAt;
+  }
+  await dwSaveItems(fresh);
 }
 // Every alert lands in the dashboard feed; notification + optional extra
 // channels (ntfy, Discord, Slack, Pushover, SES email) are delivery on top.
@@ -354,6 +393,11 @@ async function flushDigestIfDue(settings, force) {
 }
 async function maybeAlert(item, prevPrice, price, settings, prevLow, opts) {
   const reasons = dwAlertReasons(item, prevPrice, price, settings, prevLow, opts);
+  const o = opts || {};
+  if (o.firstImportedCheck && item.targetPrice && price != null && price <= item.targetPrice &&
+      !reasons.some(r => /hit your target/.test(r))) {
+    reasons.unshift(`hit your target of ${dwMoney(item.targetPrice, item.currency)}`);
+  }
   if (!reasons.length) return;
   await dispatchAlert(item,
     `${dwMoney(price, item.currency)} — ${reasons.join(", ")}`,
@@ -419,7 +463,9 @@ async function savePickedPrice(pick) {
     ? p.contextTitle.trim().slice(0, 300) : null;
   const id = dwWatchId(p.url, selector0, "price", contextTitle);
   const items = await dwLoadItems();
-  const currency = (items[id] && items[id].currency) || "USD";
+  const pickedCurrency = typeof p.currency === "string" && /^[A-Za-z]{3}$/.test(p.currency)
+    ? p.currency.toUpperCase() : null;
+  const currency = pickedCurrency || (items[id] && items[id].currency) || "USD";
   const stock = p.stock === "in" || p.stock === "out" ? p.stock : null;
   const coupon = dwSanitizeCoupon(p.coupon);
   const promo = dwSanitizePromo(p.promo);
@@ -445,7 +491,7 @@ async function savePickedPrice(pick) {
     items[id] = {
       id, url: p.url, host, contextTitle, canonicalUrl,
       title: contextTitle || (typeof p.title === "string" && p.title ? p.title.slice(0, 300) : p.url),
-      image: null, currency: "USD", selector,
+      image: null, currency: pickedCurrency || "USD", selector,
       targetPrice: Math.floor(price * 0.9 * 100) / 100,
       addedAt: Date.now(), lastChecked: Date.now(), lastError: null,
       stock, coupon, promo, variantStock,
@@ -475,7 +521,8 @@ async function saveRepickedWatch(pick) {
   if (obs.availability) item.stock = obs.availability;
   const point = { t: now, text: obs.text.slice(0, 500) };
   if (obs.value != null) point.value = obs.value;
-  if (item.watchType === "price" && obs.price) point.price = obs.price;
+  const repickType = item.watchType || "price";
+  if (repickType === "price" && obs.price) point.price = obs.price;
   item.history = dwCapHistory([...(item.history || []), point]);
   await dwSaveItems(items);
   return { ok: true, id: item.id };
@@ -511,7 +558,7 @@ async function savePickedWatch(pick) {
       id, url: p.url, host,
       contextTitle, canonicalUrl,
       title: (contextTitle || (title + " — " + obs.text.slice(0, 60))).slice(0, 300),
-      image: null, currency: "USD", selector,
+      image: null, currency: (typeof p.currency === "string" && /^[A-Za-z]{3}$/.test(p.currency) ? p.currency.toUpperCase() : (dwDetectCurrency(obs.text) || "USD")), selector,
       targetPrice: watchType === "price" && obs.price
         ? Math.floor(obs.price * 0.9 * 100) / 100 : null,
       addedAt: now, lastChecked: now, lastError: null,
@@ -540,6 +587,8 @@ async function savePickedWatch(pick) {
       if (!drop.group) drop.group = DW_SNEAKER_DROP_GROUP;
       if (setup.mode === "product" && (p.variantStock === "in" || p.variantStock === "out"))
         drop.variantStock = p.variantStock;
+      if (setup.mode === "listing" && typeof p.shoeName === "string" && p.shoeName.trim())
+        drop.condition = { kind: "contains", text: p.shoeName.trim().slice(0, 200) };
     }
   }
   await dwSaveItems(items);

@@ -51,10 +51,25 @@ function dwCapHistory(history) {
 function dwSafeImageUrl(url) {
   return typeof url === "string" && /^https?:\/\//i.test(url) ? url : null;
 }
-function dwNormalizeNumber(raw) {
+function dwDetectCurrency(text) {
+  const s = String(text || "");
+  if (/€|\bEUR\b/i.test(s)) return "EUR";
+  if (/£|\bGBP\b/i.test(s)) return "GBP";
+  if (/¥|\bJPY\b/i.test(s)) return "JPY";
+  if (/₹|\bINR\b/i.test(s)) return "INR";
+  if (/\bCAD\b|CA\$|C\$/.test(s)) return "CAD";
+  if (/\bAUD\b|A\$/.test(s)) return "AUD";
+  if (/\$|\bUSD\b/.test(s)) return "USD";
+  const code = s.match(/\b([A-Z]{3})\b/);
+  if (code && /^(EUR|GBP|USD|JPY|INR|CAD|AUD|CHF|SEK|NOK|DKK|PLN|CZK|HUF|BRL|MXN)$/.test(code[1]))
+    return code[1];
+  return null;
+}
+function dwNormalizeNumber(raw, currency) {
   if (raw == null) return null;
   let s = String(raw).trim().replace(/[^\d.,]/g, "");
   if (!s) return null;
+  const euroStyle = currency === "EUR" || /€/.test(String(raw));
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
   if (lastComma !== -1 && lastDot !== -1) {
@@ -68,25 +83,28 @@ function dwNormalizeNumber(raw) {
     const dots = s.match(/\./g) || [];
     const frac = s.slice(lastDot + 1);
     if (dots.length > 1 && /^\d{3}$/.test(frac)) s = s.replace(/\./g, "");
+    else if (euroStyle && dots.length === 1 && /^\d{3}$/.test(frac) && /^\d{1,3}\.\d{3}$/.test(s))
+      s = s.replace(/\./g, "");
   }
   const v = parseFloat(s);
   return isFinite(v) && v > 0 ? v : null;
 }
-function dwParsePrice(text) {
+function dwParsePrice(text, currency) {
   if (text == null) return null;
   if (typeof text === "number") return isFinite(text) && text > 0 ? text : null;
   const s = String(text).trim();
   if (!s) return null;
+  const cur = currency || dwDetectCurrency(s);
   const dollars = [...s.matchAll(/\$\s*([\d.,]+)/g)];
-  if (dollars.length) return dwNormalizeNumber(dollars[dollars.length - 1][1]);
+  if (dollars.length) return dwNormalizeNumber(dollars[dollars.length - 1][1], cur);
   const euros = [...s.matchAll(/(?:€\s*([\d.,]+)|([\d.,]+)\s*€)/g)];
   if (euros.length) {
     const last = euros[euros.length - 1];
-    return dwNormalizeNumber(last[1] || last[2]);
+    return dwNormalizeNumber(last[1] || last[2], "EUR");
   }
   const tokens = [...s.matchAll(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+[.,]\d{1,2}|\d+/g)];
   if (!tokens.length) return null;
-  return dwNormalizeNumber(tokens[tokens.length - 1][0]);
+  return dwNormalizeNumber(tokens[tokens.length - 1][0], cur);
 }
 function dwMoney(v, currency) {
   if (v == null || !isFinite(Number(v))) return "—";
@@ -146,7 +164,12 @@ function dwIsDue(item, settings, now) {
   if (settings && settings.vacationMode) return false;
   const at = isFinite(now) ? now : Date.now();
   const last = item && isFinite(item.lastChecked) ? Number(item.lastChecked) : 0;
-  return at - last >= dwCheckIntervalHours(item, settings) * 3600 * 1000;
+  const interval = dwCheckIntervalHours(item, settings) * 3600 * 1000;
+  // Alarm ticks are 15 minutes apart, but a check finishes a few seconds
+  // after the tick that started it. Without slack the next tick is a few
+  // seconds short of the interval and turbo/hot watches skip a cycle.
+  const slack = Math.min(2 * 60 * 1000, interval / 4);
+  return at - last >= interval - slack;
 }
 // Multi-store grouping: items sharing a non-empty group name.
 function dwGroupItems(items) {
@@ -263,10 +286,13 @@ function dwAlertReasons(item, prevPrice, price, settings, prevLow, opts) {
   const reasons = [];
   const currency = item && item.currency;
   const o = opts || {};
-  const effective = isFinite(o.effectivePrice) ? Number(o.effectivePrice) : null;
-  const prevEffective = isFinite(o.prevEffectivePrice) ? Number(o.prevEffectivePrice) : null;
+  // isFinite(null) is true and Number(null) is 0, so a missing effective
+  // price must be checked for null before treating it as a number.
+  const effective = o.effectivePrice != null && isFinite(o.effectivePrice) ? Number(o.effectivePrice) : null;
+  const prevEffective = o.prevEffectivePrice != null && isFinite(o.prevEffectivePrice) ? Number(o.prevEffectivePrice) : null;
   const judge = effective != null ? effective : price;
   const prevJudge = prevEffective != null ? prevEffective : prevPrice;
+  const judgedEffective = effective != null && price != null && effective < price;
   if (item.targetPrice && judge <= item.targetPrice &&
       (prevJudge == null || prevJudge > item.targetPrice))
     reasons.push(effective != null && effective < price
@@ -283,7 +309,18 @@ function dwAlertReasons(item, prevPrice, price, settings, prevLow, opts) {
   const lowDrop = prevJudge ? Math.round(100 * (prevJudge - judge) / prevJudge) : null;
   const noiseFloor = Math.max(isFinite(item.minChangePercent) ? item.minChangePercent : 0,
     isFinite(item.tolerancePercent) ? item.tolerancePercent : 0);
-  if (prevLow != null && judge < prevLow && (item.history || []).length > 2 &&
+  let comparableLow = prevLow;
+  if (judgedEffective) {
+    const lows = (item.history || []).map(h => {
+      if (h.effectivePrice != null && isFinite(h.effectivePrice) && h.effectivePrice > 0)
+        return Number(h.effectivePrice);
+      if (isFinite(h.price) && h.price > 0)
+        return dwEffectivePrice(h.price, h.promo || h.coupon);
+      return null;
+    }).filter(v => v != null && isFinite(v) && v > 0);
+    if (lows.length) comparableLow = Math.min(...lows);
+  }
+  if (comparableLow != null && judge < comparableLow && (item.history || []).length > 2 &&
       (lowDrop == null || noiseFloor === 0 || lowDrop >= noiseFloor)) {
     const hist = (item.history || []).filter(h => isFinite(h.t));
     const days = hist.length > 1
@@ -778,7 +815,7 @@ function dwSanitizeCondition(raw, watchType) {
   if (!raw || typeof raw !== "object" || !DW_CONDITIONS.includes(raw.kind)) return fallback;
   const cond = { kind: raw.kind };
   if (raw.kind === "below" || raw.kind === "above")
-    cond.value = isFinite(raw.value) ? Number(raw.value) : null;
+    cond.value = raw.value != null && raw.value !== "" && isFinite(raw.value) ? Number(raw.value) : null;
   if (raw.kind === "contains" || raw.kind === "not-contains")
     cond.text = typeof raw.text === "string" ? raw.text.slice(0, 200) : "";
   return cond;
@@ -856,7 +893,7 @@ function dwEvaluateWatch(item, observation) {
   const obs = observation || {};
   const snapshot = dwApplyIgnorePatterns(
     dwNormalizeText(obs.text != null ? obs.text : item.snapshot), item.ignorePatterns);
-  const value = isFinite(obs.value) ? Number(obs.value)
+  const value = obs.value != null && isFinite(obs.value) ? Number(obs.value)
     : (item.watchType === "number" || item.watchType === "price")
       ? dwExtractNumber(snapshot) : null;
   const prevSnapshot = dwApplyIgnorePatterns(dwNormalizeText(item.snapshot), item.ignorePatterns);
@@ -1213,6 +1250,9 @@ function dwDashboardStats(items, alerts, now) {
 function dwExtractElementFromHtml(html, selector) {
   if (!html || !selector || typeof html !== "string") return null;
   const parts = String(selector).split(/\s*>\s*|\s+/).filter(Boolean);
+  // A multi-part selector names ancestors. Matching only the last part can
+  // read a different element with the same tag/class, so use the live tab.
+  if (parts.length > 1) return null;
   const last = parts[parts.length - 1];
   if (!last || /[:[\]*+~]/.test(last)) return null; // complex selector: live tab
   const m = last.match(/^([a-zA-Z][\w-]*)?(?:#([\w-]+))?(?:\.([\w-]+))?$/);
@@ -1553,12 +1593,36 @@ function dwParsePromoText(raw) {
   return { text, percent, amount,
     code: codeM && !/^(OFF|THE|AND|FOR|WITH|SAVE|EXTRA)$/i.test(codeM[1]) ? codeM[1] : null };
 }
-function dwDetectPromo(html) {
-  if (!html || typeof html !== "string") return null;
-  const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
+function dwPromoIsSignupOffer(text) {
+  return /\b(first order|first purchase|first-order|sign[ -]?up|signup|newsletter|subscribe|new customers?|new subscribers?|create an account|join (?:our|the) (?:list|club))\b/i.test(String(text || ""));
+}
+function dwPromoNearPriceText(html) {
+  const stripped = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ").trim();
+  const priceRe = /(?:[$€£¥₹]|\b(?:USD|EUR|GBP)\b)\s*[\d.,]+|[\d.,]+\s*(?:€|£)/g;
+  const hits = [...stripped.matchAll(priceRe)];
+  if (!hits.length) return "";
+  // Keep text around each price and drop distant footer/header offers.
+  const windows = [];
+  for (const hit of hits) {
+    const start = Math.max(0, hit.index - 280);
+    const end = Math.min(stripped.length, hit.index + hit[0].length + 280);
+    windows.push(stripped.slice(start, end));
+  }
+  return windows.join(" \n ");
+}
+function dwDetectPromo(html) {
+  if (!html || typeof html !== "string") return null;
+  let text = dwPromoNearPriceText(html);
+  if (!text) {
+    // No price in this HTML (a promo fragment). Still ignore sign-up offers.
+    text = html.replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/\s+/g, " ");
+  }
   const patterns = [
     /extra\s+\d+(?:\.\d+)?\s*%\s*off[^.]{0,80}/i,
     /additional\s+\d+(?:\.\d+)?\s*%\s*off[^.]{0,80}/i,
@@ -1571,7 +1635,8 @@ function dwDetectPromo(html) {
     const m = text.match(re);
     if (!m) continue;
     const promo = dwParsePromoText(m[0]);
-    if (promo && (promo.percent || promo.amount)) return promo;
+    if (promo && (promo.percent || promo.amount) && !dwPromoIsSignupOffer(m[0]) && !dwPromoIsSignupOffer(promo.text))
+      return promo;
   }
   return null;
 }
@@ -2002,7 +2067,7 @@ if (typeof module !== "undefined" && module.exports)
     dwTemplateCategories, dwParseCsvRows, dwParseCompetitorImport,
     dwCompetitorImportItems,
     dwPinnedFirst, dwPinnedTemplatesFirst, dwSanitizePinnedTemplates, dwMigrateTemplateId, dwMigrateItemTemplateIds, DW_TEMPLATE_ID_MIGRATIONS, dwLoadPinnedTemplates, dwTogglePinnedTemplate,
-    dwSneakerDropSetup, DW_SNEAKER_DROP_GROUP,
+    dwSneakerDropSetup, DW_SNEAKER_DROP_GROUP, dwDetectCurrency, dwPromoIsSignupOffer,
     DW_AFFILIATE_ENABLED, DW_SOVRN_PUBLISHER_ID, DW_AFFILIATE_TOOLTIP,
     dwAffiliateActive, dwHasAffiliateTag, dwHasPriceBenefit, dwAffiliateOpenUrl, dwResolveOpenUrl
   };

@@ -19,6 +19,6 @@ test("toolbar icons are the approved Wrider crimson set", () => {
     assert.equal(crypto.createHash("sha256").update(buf).digest("hex"), sha, `icon${size}.png`);
   }
   const m = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-  assert.equal(m.version, "0.9.4");
+  assert.equal(m.version, "0.9.5");
   assert.equal(m.action.default_icon["16"], "icons/icon16.png");
 });

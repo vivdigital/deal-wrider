@@ -48,7 +48,7 @@ test("popup keeps an existing 0.8.6 page watch when a DOM-only variant is detect
 test("background records and judges promo-only effective price changes", () => {
   const src = read("background.js");
   assert.match(src, /changedPrice \|\| stale \|\| effChanged/);
-  assert.match(src, /if \(changedPrice \|\| effChanged\)/);
+  assert.match(src, /if \(changedPrice \|\| effChanged/);
 });
 
 test("0.8.6 price watches survive the 0.9.0 sanitizer unchanged", () => {
