@@ -181,9 +181,24 @@
     </section>
   </div>
   <div id="dw-toast" class="dw-toast" role="status" aria-live="polite"></div>
+<div class="wrider-report-footer" id="wrider-report-footer">
+  <details id="report-box">
+    <summary>Report a problem</summary>
+    <div class="wrider-report-form">
+      <label class="wrider-report-note-label" for="report-note">What happened?</label>
+      <textarea id="report-note" rows="2" maxlength="1000" placeholder="Optional note"></textarea>
+      <label class="wrider-report-domain" id="report-domain-row" hidden><input type="checkbox" id="report-include-domain"> <span>Include domain (optional): <strong id="report-domain"></strong></span></label>
+      <p id="report-meta"></p>
+      <p>Sends your note and the details above. The page domain is included only if you check the box. Send opens a prefilled GitHub issue; the issue becomes public only if you submit it there, so leave out personal information. <a href="https://wrider.dev/privacy/" target="_blank" rel="noopener noreferrer">Privacy</a></p>
+      <p id="report-status" role="status"></p>
+      <div class="wrider-report-actions"><button type="button" id="report-send">Send report</button></div>
+    </div>
+  </details>
+</div>
   <script src="shared.js"></script>
   <script src="alerts.js"></script>
   <script src="review-prompt.js"></script>
   <script src="popup.js"></script>
+<script src="report.js"></script>
 </body>
 </html>

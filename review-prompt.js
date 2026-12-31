@@ -150,7 +150,10 @@
     const hide = () => { box.hidden = true; if (box.remove) box.remove(); };
     dismiss.addEventListener("click", () => { hide(); markState(api.storage.local, "dismissed").catch(() => {}); });
     rate.addEventListener("click", () => { hide(); markState(api.storage.local, "rated").catch(() => {}); });
-    (o.container || doc.body).appendChild(box);
+    const container = o.container || doc.body;
+    const reportFooter = typeof container.querySelector === "function" ? container.querySelector("#wrider-report-footer") : null;
+    if (reportFooter && reportFooter.parentNode === container) container.insertBefore(box, reportFooter);
+    else container.appendChild(box);
     return { shown: true, state, url, element: box };
   }
 

@@ -22,5 +22,5 @@ test("0.9.2 compact dashboard: How to use button, denser cards, one-line stats",
   assert.ok(h.indexOf('id="template-search"') < h.indexOf('id="template-grid"'));
   assert.ok(h.indexOf('class="io-details"') < h.indexOf('id="import-templates-url"'));
   assert.match(h, /<details id="competitor-import"/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.5");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.6");
 });

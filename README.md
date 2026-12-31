@@ -83,6 +83,10 @@ Icons are committed in `icons/`, so a GitHub source download works:
 - Stock/coupon detection is heuristic; unknown stays unknown.
 - Track the exact variant you want; the URL defines the item.
 
+## Privacy
+
+If you choose **Report a problem**, Deal Wrider opens a prefilled GitHub issue containing your note, the extension name, its version and your browser, plus the current page's domain only if you check the optional box showing that domain. The extension does not add page URLs, page content or browsing history. Nothing is opened until you press Send, and the issue is published only when you submit it on GitHub. GitHub handles the visit under its own privacy policy. See the [Wrider Privacy Policy](https://wrider.dev/privacy/).
+
 ## Develop
 
     npm test

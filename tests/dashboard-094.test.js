@@ -51,8 +51,8 @@ test("0.9.4 dashboard follows the Wrider wordmark, control and motion rules", ()
   assert.doesNotMatch(css, /animation(?:-direction)?\s*:[^;]*alternate/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(css + html, /text-shadow/i);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.5");
-  assert.equal(JSON.parse(read("package.json")).version, "0.9.5");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.6");
+  assert.equal(JSON.parse(read("package.json")).version, "0.9.6");
   assert.match(read("CHANGELOG.md"), /## \[0\.9\.4\]/);
 });
 
@@ -116,7 +116,7 @@ function dashboard() {
     addEventListener() {}
   };
   const chrome = {
-    runtime: { sendMessage: async () => ({}), getManifest: () => ({ version: "0.9.5" }) },
+    runtime: { sendMessage: async () => ({}), getManifest: () => ({ version: "0.9.6" }) },
     storage: {
       local: {
         async get(keys) {
