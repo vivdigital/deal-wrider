@@ -55,8 +55,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 - Compact popup: secondary fields (frequency, group, units) behind "More options", tighter header/product row/buttons; default view fits without a scrollbar.
 - Compact dashboard: template "Use:" text behind a How to use button next to Open site, denser template grid, one-line header stats, collapsible onboarding/import sections.
-- Fix (Forge review): popup header overflowed the 320px popup by ~36px (Dashboard button pushed off the edge, horizontal scrollbar) because the nowrap tagline kept the header text column from shrinking.
-- Renumber note: popup/dashboard tightening was briefly versioned 0.9.1/0.9.2 on a side branch; Forge's crimson icons took 0.9.1 on main, so this combined tightening ships as 0.9.2.
+- Fix: popup header overflowed the 320px popup by ~36px (Dashboard button pushed off the edge, horizontal scrollbar) because the nowrap tagline kept the header text column from shrinking.
 
 ## [0.9.1] - 2026-12-29
 
@@ -66,7 +65,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 ## [0.9.0] - 2026-12-29
 
-### Fixed (Forge review)
+### Fixed
 
 - Existing 0.8.6 page watches stay recognized in the popup when the page shows a variant that is not in the URL (no duplicate watch, no "Track" on an already tracked product).
 - Variant stock now reports "in" for a selected variant that is not sold out, so a restock of your variant can be detected (it previously only ever reported "out").
@@ -125,13 +124,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Vers
 
 ### Changed
 
-- High-contrast v2 16px and 32px toolbar icons from Lumen: solid white silhouettes with vivid Wrider Red scanner bars and a thin dark outline, so the icon stands out on black, dark, and light Chrome toolbars. The 48px and 128px dark-tile badges are unchanged.
+- High-contrast v2 16px and 32px toolbar icons: solid white silhouettes with vivid Wrider Red scanner bars and a thin dark outline, so the icon stands out on black, dark, and light Chrome toolbars. The 48px and 128px dark-tile badges are unchanged.
 
 ## [0.8.2] - 2026-12-26
 
 ### Changed
 
-- New full-bleed 16px and 32px toolbar icons from Lumen, so the icon reads clearly on dark and light Chrome toolbars. The 48px and 128px dark-tile badges are unchanged.
+- New full-bleed 16px and 32px toolbar icons, so the icon reads clearly on dark and light Chrome toolbars. The 48px and 128px dark-tile badges are unchanged.
 
 ## [0.8.1] - 2026-12-26
 
@@ -223,7 +222,7 @@ Smarter checks release.
 ## [0.5.0] - 2026-12-25
 
 Universal watcher release. Tagline: "Watch any price, restock, or
-opening — on any page." Competitor analysis in COMPETITORS.md.
+opening — on any page."
 
 ### Added
 
@@ -294,7 +293,7 @@ opening — on any page." Competitor analysis in COMPETITORS.md.
 ### Changed
 
 - Popup header keeps the animated Wrider Scanner as a placeholder matching
-  the Wrider family look, ready to swap for Forge's shared scanner item.
+  the Wrider family look.
 - Import/export round-trips the new fields (stock, coupon, frequency,
   group, units), sanitized on import.
 
@@ -306,7 +305,7 @@ opening — on any page." Competitor analysis in COMPETITORS.md.
 
 ### Changed
 
-- Replaced the extension icons with the approved Option A (Unified Wrider Scanner
+- Replaced the extension icons with the Wrider Scanner
   Hardware) icon set and added `icons/icon.svg` master source.
 
 ## [0.3.0] - 2026-12-23

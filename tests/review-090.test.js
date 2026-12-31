@@ -1,4 +1,4 @@
-// Forge review fixes for 0.9.0 (PR #13).
+// Regression tests for fixes in 0.9.0.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

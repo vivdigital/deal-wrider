@@ -11,7 +11,7 @@ const {
   dwSanitizeItems, dwIdFor
 } = require("../shared.js");
 
-// Fayez's Zappos screenshot: selected white/blue/pink colorway $108.50 on
+// Zappos: selected white/blue/pink colorway $108.50 on
 // screen; JSON-LD default (black) $126.00.
 const zapposHtml = `
 <html><head>

@@ -1292,7 +1292,7 @@ function dwExtractElementFromHtml(html, selector) {
 // One-click guided setups. Gallery-ready share format:
 // { format: "wrider-template", version: 1, templates: [...] }
 const DW_TEMPLATES = [
-// 0.9.3 order (Muse spec): demand order. Pinned templates are shown first, in pin order.
+// 0.9.3 template order: Pinned templates are shown first, in pin order.
 // Ticket templates are for discovery only: no resale links (StubHub, Vivid Seats,
 // SeatGeek). Future resale rule, if ever added: show resale only when the resale
 // price is under the user's target or under face value plus fees, never just
@@ -1942,9 +1942,9 @@ async function dwTogglePinnedTemplate(id) {
 // ---- Affiliate hook (0.9.3) ------------------------------------------------
 // Kill switch: OFF by default. While false, every open action uses the stored
 // URL unchanged and nothing here builds or requests a redirect.
-// Flip to true only when Fred says to turn it on, and fill in the publisher id.
+// Disabled in this release.
 const DW_AFFILIATE_ENABLED = false;
-const DW_SOVRN_PUBLISHER_ID = ""; // empty slot, filled in later
+const DW_SOVRN_PUBLISHER_ID = "";
 const DW_AFFILIATE_TOOLTIP = "Affiliate link: Deal Wrider may earn a commission if you buy through this deal link, at no extra cost to you. Turn this off in Settings.";
 // Query parameters that mean a link already carries an affiliate tag.
 const DW_AFFILIATE_PARAMS = new Set([

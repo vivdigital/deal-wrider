@@ -3,7 +3,7 @@ const SCANNER_CLASS = 'wrider-scanner';
 const ITALIC_RULE = 'header h1.brand span { color: #ff3131; font-style: italic; }';
 const BLUE_TINTED = ['#1c1c2e', '#14142a', '#23233a', '#2a2a44', '#35355a', '#e8e8f0', '#9a9ab0', '#b8b8cc', '#cfcfe0'];
 'use strict';
-// Finalized Wrider Family Style Guide (Fred + Lumen, 2026-12-26):
+// Wrider Family Style Guide:
 // italic Wrider Red wordmark, cool crimson Wrider Scanner LEDs, Machined Soft-Square controls,
 // finalized muted crimson CTA states, Neutral Obsidian surfaces, no text-shadow,
 // and no third-party car-brand references anywhere in the repository.

@@ -1,5 +1,5 @@
 'use strict';
-// Wrider family standing style (Fred, 2026-12-26): Clip Wrider white + Wrider Red wordmark,
+// Wrider family standing style: Clip Wrider white + Wrider Red wordmark,
 // Phone Wrider muted crimson primary/active buttons with crisp white text, no text-shadow.
 const test = require('node:test');
 const assert = require('node:assert');
