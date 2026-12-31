@@ -87,9 +87,9 @@ function loadBackground(opts = {}) {
 
 function alerts(bg) { return bg.store.local.dwAlerts || []; }
 
-test("0.9.5 version", () => {
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.5");
-  assert.equal(JSON.parse(read("package.json")).version, "0.9.5");
+test("0.9.6 version", () => {
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.6");
+  assert.equal(JSON.parse(read("package.json")).version, "0.9.6");
   assert.match(read("CHANGELOG.md"), /## \[0\.9\.5\]/);
 });
 

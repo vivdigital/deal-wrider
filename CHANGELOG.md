@@ -3,6 +3,12 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.6] - 2026-12-31
+
+### Added
+
+- Added a Report a problem link at the bottom that opens a prefilled GitHub issue for you to review and submit.
+
 ## [0.9.5] - 2026-12-31
 
 ### Fixed
