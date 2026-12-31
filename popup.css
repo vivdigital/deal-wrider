@@ -205,7 +205,7 @@ header p { font-size: 11px; line-height: 1.25; }
 #copy-clean-link, #pick-watch-2 { flex: 1; white-space: nowrap; }
 #chart { margin-top: 7px; height: 56px; }
 #p-stats:empty { display: none; }
-/* Forge review fix: the nowrap tagline/site name made the header text column refuse to
+/* The nowrap tagline/site name made the header text column refuse to
    shrink, pushing the Dashboard button ~36px past the 320px popup and adding a horizontal scrollbar. */
 header > div { min-width: 0; }
 #tagline, #site-name { max-width: 100%; }

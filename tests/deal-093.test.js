@@ -17,7 +17,7 @@ test("0.9.4 version", () => {
   assert.match(read("CHANGELOG.md"), /## \[0\.9\.3\]/);
 });
 
-test("template order: Muse spec, exactly 12 cards", () => {
+test("template order: exactly 12 cards", () => {
   const t = dw.DW_TEMPLATES;
   assert.deepEqual(t.map(x => x.name), [
     "Amazon price + stock", "Sneaker drop alert", "Ticket on-sale", "Restock alert",
