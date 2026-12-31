@@ -3,6 +3,15 @@
 All notable changes to Deal Wrider are documented in this file.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); [Semantic Versioning](https://semver.org/).
 
+## [0.9.4] - 2026-12-30
+
+### Changed
+
+- Dashboard restyled to match wrider.dev: centered 1080px layout, consistent header and footer, and matching cards and panels.
+- Templates and watches use four columns on desktop (twelve templates in three rows), three or two on tablets, and one on phones.
+- Template titles and descriptions are fully readable. Less-used watch settings are under More options on each card.
+- The watch toolbar is hidden while there are no watches, unless vacation mode is on, so templates start higher on the page.
+
 ## [0.9.3] - 2026-12-30
 
 ### Added

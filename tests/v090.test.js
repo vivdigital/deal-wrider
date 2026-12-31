@@ -119,5 +119,5 @@ test("0.9.1 wiring present", () => {
   assert.match(read("dashboard.js"), /dwCompetitorImportItems/);
   assert.match(read("background.js"), /variantStock/);
   assert.match(read("content.js"), /promoFromDom/);
-  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.3");
+  assert.equal(JSON.parse(read("manifest.json")).version, "0.9.4");
 });
